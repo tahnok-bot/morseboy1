@@ -8,11 +8,21 @@ Usage:
 
 Defaults: build/morseboy1.gb -> screenshots/
 Outputs (names prefixed with the ROM stem, e.g. morseboy1):
-  _welcome.png  SOS launch screen, as drawn by the ROM at start
-  _menu.png     main menu (Start from welcome)
-  _quiz.png     quiz screen (menu -> quiz, A)
-  _ref_a.png    reference screen, letter A (menu -> ref, A; letter A only
-                for now — left/right cycling exists but is not exercised)
+  _welcome.png       SOS launch screen, as drawn by the ROM at start
+  _menu.png          main menu (Start from welcome)
+  _quiz.png          quiz screen, first question (menu -> quiz, A)
+  _quiz_correct.png  feedback box reading "CORRECT" (a right answer)
+  _quiz_wrong.png    feedback box reading "WRONG, IT WAS X" (a miss)
+  _ref_a.png         reference screen, letter A (menu -> ref, A; letter A
+                     only for now — left/right cycling exists but is not
+                     exercised)
+
+The two feedback screenshots are captured by answering quiz questions until
+both the "CORRECT" and a "WRONG, IT WAS X" box have been drawn: the answer
+letter is one of the four random grid options, so confirming the same option
+repeatedly yields both outcomes, and the decoded feedback line selects the
+file. (The quiz RNG seeds from the timer, so the specific letters vary per
+run, as with the options shown in _quiz.png.)
 
 Timing notes:
   - PyBoy 2.x runs its built-in boot ROM first (~80 frames, a "PyBoy"
@@ -49,6 +59,11 @@ BOOT_WAIT_LIMIT = 300
 # brightest shade (DMG_WHITE = 0) and index 3 the darkest (DMG_BLACK = 3),
 # so frames show a bright background with dark glyphs, as on real hardware.
 PALETTE = (0xFFFFFF, 0x999999, 0x333333, 0x000000)
+
+# Base tile of the recoloured white-on-black feedback font: the 2nd
+# font_load(font_ibm) in main() (the 1st sits at base 0x00, and the 102-tile
+# IBM font advances the base by 0x66). Must stay in sync with src/main.c.
+INV_FONT_BASE = 0x66
 
 pb = pyboy.PyBoy(
     str(ROM_PATH),
@@ -89,6 +104,19 @@ def welcome_drawn():
     return any(mem[SOS_TILEMAP_START:SOS_TILEMAP_END])
 
 
+def decode_feedback():
+    """Decode the feedback box text from tile-map row 8 (empty string when no
+    box is up). The line sits between its two solid-black space tiles
+    (INV_FONT_BASE); the border rows (7 and 9) are all spaces."""
+    r8 = [mem[0x9800 + 8 * 32 + c] for c in range(20)]
+    nz = [c for c in range(20) if r8[c] != 0]
+    if not nz:
+        return ""
+    x0, x1 = min(nz), max(nz)
+    # inv font: tile = INV_FONT_BASE + (char - 0x20)
+    return "".join(chr(r8[c] - INV_FONT_BASE + 0x20) for c in range(x0 + 1, x1))
+
+
 OUT_DIR.mkdir(parents=True, exist_ok=True)
 
 # 1. Welcome (SOS) — wait out PyBoy's built-in boot ROM (logo frames),
@@ -112,6 +140,28 @@ save("menu")
 tap("down")
 tap("a")
 save("quiz")
+
+# 3b. Feedback box (success + error) — answer quiz questions until both the
+# "CORRECT" and a "WRONG, IT WAS X" box have been captured. The first
+# question's letter is still playing, so let it finish before answering.
+tick(120)
+got_correct = got_wrong = False
+for _ in range(20):
+    tap("a")       # confirm the current pick (slot 0; the answer rotates)
+    tick(30)       # let the feedback box be drawn
+    text = decode_feedback()
+    if text == "CORRECT" and not got_correct:
+        save("quiz_correct")
+        got_correct = True
+    elif text.startswith("WRONG") and not got_wrong:
+        save("quiz_wrong")
+        got_wrong = True
+    if got_correct and got_wrong:
+        break
+    tick(260)      # let the feedback expire and the next letter play
+if not (got_correct and got_wrong):
+    print("failed to capture both feedback outcomes", file=sys.stderr)
+    sys.exit(1)
 
 # 4. Reference, letter A — B back to the menu (selection stays on "quiz"),
 # move up to "ref", press A. The letter index is 0 (A) at this point and

@@ -14,7 +14,13 @@ Boots the ROM, then:
   5. navigates Start (SOS -> menu), A (menu -> reference, letter "A"),
   6. presses Start on the reference screen and asserts the Morse code
      of "A" (".-", 36 frames) is heard: tone bursts with silent gaps
-     between the elements, then silence after the string finishes.
+     between the elements, then silence after the string finishes,
+  7. navigates to the quiz (B -> menu, down, A) and asserts the first
+     quiz letter is played on entry (the letter is random, so only the
+     tone-burst structure is checked),
+  8. confirms a pick (A), waits out the feedback mark and the next
+     letter's play, then presses Start and asserts the current quiz
+     letter is replayed: tone bursts with silent gaps, silence after.
 
 Exits 0 on success, 1 on failure.
 """
@@ -147,6 +153,71 @@ check(
 )
 tail = np.concatenate(play_frames[-3:])
 check("silent after the letter finished", peak(tail) == 0, f"peak={peak(tail)}")
+
+# 7. Quiz: B back to the menu (selection stays on "ref"), move down to
+# "quiz", A opens it — quiz_start() plays the first letter immediately
+# (blocking, up to 72 frames for a 4-element letter). The letter is
+# random, so only the burst structure is checked. A is released right
+# away so the keyer tone cannot keep the APU on after the play.
+pb.button_press("B")
+pb.tick(6)
+pb.button_release("B")
+pb.tick(18)  # release latency + debounce window
+pb.button_press("DOWN")
+pb.tick(6)
+pb.button_release("DOWN")
+pb.tick(18)
+pb.button_press("A")
+pb.tick(1)  # frame in which the menu edge is accepted -> play starts
+pb.button_release("A")
+quiz_frames = collect_frames(80)  # covers the longest letter (72f)
+q3 = peak(np.concatenate(quiz_frames))
+check("tone when the quiz letter is played", q3 > 0, f"peak={q3}")
+silent_q = sum(1 for f in quiz_frames if f.size and peak(f) == 0)
+check(
+    "quiz letter has gaps (intermittent tone)",
+    silent_q >= 2,
+    f"{silent_q} silent frames in 80",
+)
+
+# 7b. The A keyer is muted on the quiz screen: holding A must stay
+# silent (the keyer buzz would otherwise sit on top of the Morse
+# playback). Holding also must not answer the question: the 12-frame
+# debounce window rejects the DMG auto-repeat edges of a held button.
+pb.button_press("A")
+pb.tick(3)  # press propagation + ROM polling latency
+s_quiz_held = collect(30)
+check(
+    "no keyer buzz while A held on the quiz",
+    peak(s_quiz_held) == 0,
+    f"peak={peak(s_quiz_held)}",
+)
+pb.button_release("A")
+pb.tick(18)  # release latency + A debounce window so step 8's tap counts
+
+# 8. Answer the (random) question: A confirms the current pick, the
+# feedback mark stays up 150 frames, then the next letter plays (up to
+# 72 frames). Wait all of that out, then Start replays the current
+# letter: expect the same burst structure.
+pb.button_press("A")
+pb.tick(6)
+pb.button_release("A")
+pb.tick(12 + 150 + 72 + 6)  # debounce + feedback mark + next play + margin
+pb.button_press("START")
+pb.tick(6)
+pb.button_release("START")
+pb.tick(3)
+replay_frames = collect_frames(80)
+r3 = peak(np.concatenate(replay_frames))
+check("Start replays the quiz letter", r3 > 0, f"peak={r3}")
+silent_r = sum(1 for f in replay_frames if f.size and peak(f) == 0)
+check(
+    "replay has gaps (intermittent tone)",
+    silent_r >= 2,
+    f"{silent_r} silent frames in 80",
+)
+replay_tail = np.concatenate(replay_frames[-3:])
+check("silent after the replay finished", peak(replay_tail) == 0, f"peak={peak(replay_tail)}")
 
 pb.stop()
 print("sound test passed")

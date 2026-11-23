@@ -8,11 +8,14 @@ browser via [mGBA WASM](https://github.com/thenick775/mgba/tree/feature/wasm).
 The ROM targets DMG only (CGB flag `$00` in the header, no CGB/palette code).
 The start screen shows `s o s` with the Morse code `... --- ...` beneath it,
 drawn with GBDK's built-in 8x8 console font (the stdio `printf` family).
-Holding the A button sounds a ~500 Hz square-wave Morse keyer tone; the
-tone lasts exactly as long as A is held (see [Sound](#sound)).
+Holding the A button sounds a ~500 Hz square-wave Morse keyer tone on
+every screen except the quiz (there A answers questions); the tone lasts
+exactly as long as A is held (see [Sound](#sound)).
 
 Start opens a menu listing the two modes — `ref` (A..Z Morse reference)
-and `quiz` (the "listen quiz" mode, a placeholder showing `quiz` for now).
+and `quiz` (the "listen quiz" mode: the ROM plays a random letter's Morse
+code and you pick it from four on-screen letters; the score of correct
+answers over questions seen is shown at the top).
 Up/Down moves the `>` marker, A opens the selected mode, and B goes back
 from a mode to the menu. The start screen is the welcome screen, like in
 old games: it shows once at boot and there is no back from the menu to it
@@ -32,7 +35,7 @@ Prereqs (all installed on this machine):
 make            # build -> build/morseboy1.gb
 make test       # run the ROM 2 s in mGBA headless (exit 124 = ran fine)
 make check      # header assertion + smoke test + shell/js checks
-make screenshot # PyBoy headless pixel capture -> build/morseboy1_frame.png
+make screenshot # PyBoy headless pixel capture -> screenshots/morseboy1_*.png
 make web        # build + serve the mGBA WASM web emulator on :8080
 make clean      # remove build/
 ```
@@ -47,20 +50,26 @@ Keys: `Z`/`X` = B/A, `Enter` = Start, `Shift` = Select, arrows = d-pad, `P` = pa
 | Start | `s o s` with `... --- ...` | `Start` → menu |
 | Menu | list of `ref` / `quiz`; `>` marks the selection (starts on `ref`) | `Up`/`Down` move, `A` opens the selected mode, `B` does nothing (the welcome screen is one-way) |
 | Reference | one letter A..Z with its Morse code, `n/26` counter | `Left`/`Right` cycle (hold to repeat), `B` → menu |
-| Quiz | `quiz` (placeholder for the listen-quiz mode) | `B` → menu |
+| Quiz | `score C/T` (correct/seen), a 2x2 grid of four letters, `>` marks the selection | on entry and after each answer a random letter's Morse code is played; `Left`/`Right`/`Up`/`Down` move the selection, `A` answers, `Start` replays the current letter, `B` → menu |
 
 Notes:
 
 - The start screen is the welcome/launch screen (old-game style): shown
   once at boot, entered via `Start` into the menu, with no back navigation
   from the menu.
-- Holding `A` sounds the Morse keyer tone on every screen; on the menu a
-  fresh press of `A` also opens the selected mode.
+- Holding `A` sounds the Morse keyer tone on every screen except the
+  quiz (there A is the answer key); on the menu a fresh press of `A`
+  also opens the selected mode.
 - The menu selection is remembered when you return via `B` (and the
   reference screen keeps its letter).
 - Navigation presses of Start/B/A are debounced against the DMG joypad's
   auto-repeat (12-frame release window), the same as the original Start
   handling.
+- The quiz holds the result up for ~2.5 s after each pick: an inverted
+  box reading `correct` when it is right, or `wrong, it was: X` when it
+  is wrong, then the next letter is played. The quiz is opened with an A
+  press, which is deliberately not counted as the answer to the first
+  question.
 
 ## Layout
 
@@ -69,7 +78,7 @@ src/main.c            the whole ROM (palette, font init, text, vsync loop)
 tools/mgba-headless   prebuilt mGBA headless smoke-test binary
 tools/fix_header.py   post-link DMG header completion (logo/title/checksums)
 tools/check_header.py strict DMG header validation (make check)
-tools/screenshot.py   headless PyBoy pixel capture -> build/morseboy1_frame.png
+tools/screenshot.py   headless PyBoy pixel capture -> screenshots/morseboy1_*.png
 tools/test_sound.py   headless PyBoy audio check (silence/tone/frequency)
 web/server.mjs        zero-dep dev server (COOP/COEP for mGBA-wasm threads)
 web/index.html        browser UI wrapping the mGBA WASM core
@@ -135,16 +144,25 @@ The layout mGBA and rgbfix use — note the CGB flag is at 0x0143:
 ## Pixel verification
 
 `tools/screenshot.py` runs the ROM headlessly in [PyBoy](https://pyboy.dev/)
-(windowless, `cgb=False`) and saves `build/morseboy1_frame.png` after
-100 frames:
+(windowless, `cgb=False`), drives the UI, and saves one PNG per screen to
+`screenshots/`:
 
 ```sh
-.venv/bin/python tools/screenshot.py        # build/morseboy1.gb -> build/morseboy1_frame.png
+.venv/bin/python tools/screenshot.py        # build/morseboy1.gb -> screenshots/morseboy1_*.png
 ```
 
-The expected frame is a bright field with `s   o   s` at character row 5
-(letters at columns 5, 9, 13) and the Morse code `... --- ...` at row 6
-(centered under the letters).
+| File | Shows |
+| --- | --- |
+| `morseboy1_welcome.png` | SOS launch screen: `s   o   s` at row 5 (columns 5, 9, 13) with `... --- ...` at row 6 |
+| `morseboy1_menu.png` | main menu (`ref` / `quiz`), selection on `ref` |
+| `morseboy1_quiz.png` | quiz screen: `score 0/0` and the four random grid options |
+| `morseboy1_quiz_correct.png` | right answer: inverted `CORRECT` box |
+| `morseboy1_quiz_wrong.png` | wrong answer: inverted `WRONG, IT WAS X` box |
+| `morseboy1_ref_a.png` | reference screen, letter A with its Morse code |
+
+The feedback screenshots are captured by answering quiz questions until both
+outcomes appear; the specific letters are random per run (the quiz RNG seeds
+from the timer, as with the options in `morseboy1_quiz.png`).
 
 The palette maps DMG shades in hardware order — index 0 (the lightest,
 `DMG_WHITE`) to `0xFFFFFF` and index 3 (the darkest, `DMG_BLACK`) to
@@ -189,7 +207,8 @@ runtime expands them into the 16-byte VRAM format at load time — so
 ## Sound
 
 `src/main.c` drives sound channel 1 (square wave) directly via the APU
-registers — a ~500 Hz Morse keyer tone, sounded only while A is held:
+registers — a ~500 Hz Morse keyer tone, sounded only while A is held
+(except on the quiz screen, where A answers questions):
 
 - **Period** `d = 0x6FA` (NR13 = `$FA`, NR14 high bits `0b110`):
   `131072 / (2048 - d)` Hz, per the Pan docs. (The higher the period value,
@@ -212,7 +231,10 @@ Headless verification with PyBoy (`tools/test_sound.py`):
 ```
 
 Checks: silent with no key held; tone present and ~500 Hz (±5%) while A is
-held; silent again after A is released; tone returns on re-press.
+held; silent again after A is released; tone returns on re-press; no keyer
+buzz while A is held on the quiz screen; the reference screen's Start
+playback and the quiz's entry/replay play a Morse pattern with silent gaps
+between elements and silence after it ends.
 
 ## Web emulator
 

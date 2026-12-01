@@ -1,7 +1,7 @@
 # Koch-method quiz — specification
 
-Status: **draft for review** (not implemented).
-Replaces the current quiz behavior (random A–Z letter, 4 distractors from the
+Status: **implemented** (see src/main.c).
+Replaces the old quiz behavior (random A–Z letter, 4 distractors from the
 full alphabet) with a progressive, Koch-method learning quiz.
 
 ## 1. The Koch method (the rules we implement)
@@ -233,18 +233,18 @@ static uint8_t start_level;      /* level-screen selection, 1..25 */
   4-way recognition grid is this ROM's approximation.
 - Blind-copy input (the DMG quiz has no letter entry).
 
-## 12. Open questions (for review)
+## 12. Open questions (all resolved when the spec was implemented)
 
-1. **Letter order**: G4FON letters-only order (recommended, section 2) vs.
-   the older "standard" order E T A N I M S O U R … vs. Koch's 1935
-   dissertation order. Recommend G4FON.
-2. **Small-set grids**: show only known letters (1–3 options, recommended)
-   vs. always 4 options padded with unknown letters.
-3. **Weight the newest letter** 2× within a fresh level (default OFF
-   recommended; simplest is uniform random from the set).
-4. **Row-2 readout**: `new S` (newest letter only, recommended) vs. trying
+1. **Letter order**: G4FON letters-only order (section 2) — chosen, over
+   the older "standard" order E T A N I M S O U R … and Koch's 1935
+   dissertation order.
+2. **Small-set grids**: show only known letters (1–3 options) — chosen,
+   over always 4 options padded with unknown letters.
+3. **Weight the newest letter** 2× within a fresh level — left OFF; the
+   quiz draws uniformly from the set.
+4. **Row-2 readout**: `new S` (newest letter only) — chosen, over trying
    to fit the whole set (does not fit past ~9 letters).
-5. **Promotion threshold**: 9 of last 10 (recommended, classical 90%) vs.
-   10-of-10 streak (purist 100%) vs. 8 of last 10.
-6. **Starting level UX**: level screen as third menu item (recommended) vs.
-   always start at level 1 vs. several preset menu entries.
+5. **Promotion threshold**: 9 of last 10 (classical 90%) — chosen, over a
+   10-of-10 streak (purist 100%) or 8 of last 10.
+6. **Starting level UX**: level screen as third menu item — chosen, over
+   always starting at level 1 or several preset menu entries.

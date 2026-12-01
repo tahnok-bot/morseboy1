@@ -153,8 +153,9 @@ def quiz_ram():
 
 
 def answer_slot(q):
-    """Index of the answering letter among the options on screen."""
-    for i in range(q["level"] + 1):
+    """Index of the answering letter among the options on screen (at most
+    four: the 2x2 grid caps the visible options)."""
+    for i in range(min(q["level"] + 1, 4)):
         if q["opts"][i] == q["answer"]:
             return i
     raise RuntimeError(f"answer {q['answer']} not among options {q['opts']}")

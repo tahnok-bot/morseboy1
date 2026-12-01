@@ -275,9 +275,10 @@ static void play_morse(const char *code) {
  * (Koch[0..quiz_level], see the Koch block above) and its Morse code is
  * played with play_morse() (blocking; the APU is off when it returns),
  * then the set's letters are drawn as the options: a 2x2 grid of the
- * answer plus three distinct distractors for a set of 4+ (the pool
- * rotated so the answer is not always in slot 0), or one centered row of
- * 2 or 3 letters for the two small sets (answer first).
+ * answer plus three distinct distractors for a set of 4+, or one centered
+ * row of 2 or 3 letters for the two small sets. The pool is rotated by a
+ * random offset for every size, so the answer is never in a fixed slot
+ * (and the small sets' row order never encodes the answer).
  *
  * Controls: up/down/left/right move the selection (press edge only — no
  * hold-repeat; one-row grids wrap left/right, up/down is ignored), A
@@ -306,13 +307,19 @@ static void play_morse(const char *code) {
 #define QUIZ_MAX_LEVEL  25 /* the level holding all 26 letters */
 
 /* 16-bit LCG (Numerical Recipes constants): full 2^16 period for every
- * non-zero state, and the low byte is well spread (verified: % 26 and
- * % 4 counts are within ~10% of uniform over a full cycle). The
- * multiply is done in the 32-bit unsigned promotion and truncated by the
- * cast — unsigned overflow is defined, so this is the exact LCG mod 2^16.
- * rnd_state is seeded from the timer counter (TIMA_REG ticks ~4300
- * times/s) mixed with the frame divider, so each boot and each re-entry
- * to the quiz get a fresh sequence. */
+ * state. It returns the HIGH byte, not the low one: in an LCG the low
+ * bit has period 2 (it simply alternates), and each further low bit
+ * period 2^(n+1), so low-byte % 2 / % 4 results are strongly correlated
+ * between consecutive calls. That made the level-1 quiz — one answer
+ * draw plus one distractor draw per question, both % 2 — play K every
+ * time. The high bits carry the full 2^16 cycle (% 2 / % 4 / % 26
+ * counts within ~10% of uniform over a full cycle) and consecutive
+ * draws show no short repeating pattern. The multiply is done in the
+ * 32-bit unsigned promotion and truncated by the cast — unsigned
+ * overflow is defined, so this is the exact LCG mod 2^16. rnd_state is
+ * seeded from the timer counter (TIMA_REG ticks ~4300 times/s) mixed
+ * with the frame divider, so each boot and each re-entry to the quiz
+ * get a fresh sequence. */
 static uint16_t rnd_state = 1;
 
 static void rand_seed(void) {
@@ -321,7 +328,7 @@ static void rand_seed(void) {
 
 static uint8_t rand_u8(void) {
     rnd_state = (uint16_t)((rnd_state * 1664525u + 1013904223u) & 0xFFFFu);
-    return (uint8_t)rnd_state;
+    return (uint8_t)(rnd_state >> 8);
 }
 
 static uint8_t quiz_level = 1;  /* Koch level 1..25 (set by quiz_start) */
@@ -531,6 +538,7 @@ static void quiz_new_question(void) {
     quiz_qsize = size;
     uint8_t used[26];
     uint8_t i;
+    uint8_t j, n;
     for (i = 0; i < 26; i++) used[i] = 0;
     /* Answer: uniform from the current level's set. */
     quiz_answer = KOCH[rand_u8() % size];
@@ -547,18 +555,15 @@ static void quiz_new_question(void) {
             i++;
         }
     }
-    if (size >= 4) {
-        /* Rotate so the answer is not always in slot 0. */
-        i = (uint8_t)(rand_u8() % 4);
-        quiz_opts[0] = pool[(uint8_t)(1 + i) & 3];
-        quiz_opts[1] = pool[(uint8_t)(2 + i) & 3];
-        quiz_opts[2] = pool[(uint8_t)(3 + i) & 3];
-        quiz_opts[3] = pool[i];
-    } else {
-        /* Small set: natural order (answer first) in the one-row grid. */
-        for (i = 0; i < size; i++)
-            quiz_opts[i] = pool[i];
-    }
+    /* Rotate the pool so the answer is not always in slot 0. For a set
+     * of 4+ this is the grid's existing rotation; for the small sets it
+     * also shuffles the one-row order, which previously sat answer-first
+     * and so let the row itself reveal the answer (level 1's row read
+     * "K M" or "M K": the first letter was always the played one). */
+    n = (uint8_t)((size >= 4) ? 4 : size);
+    i = (uint8_t)(rand_u8() % n);
+    for (j = 0; j < n; j++)
+        quiz_opts[j] = pool[(uint8_t)(1 + j + i) % n];
     quiz_sel = 0;
     draw_quiz(QUIZ_DRAW_ANSWER);
     play_morse(MORSE[quiz_answer]); /* blocking; leaves the APU off */

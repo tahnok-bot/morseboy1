@@ -238,8 +238,8 @@ def main():
     tick(200)  # let question 1's letter finish playing
     save("quiz_l1")
 
-    # 4. Plain CORRECT box: answer question 1 right (level 1 keeps the answer
-    # first in its one-row grid, so slot 0 — no movement needed).
+    # 4. Plain CORRECT box: answer question 1 right (the selection is moved
+    # to the answer's slot, wherever the rotation put it).
     text = answer_question(True)
     expect(text, "CORRECT", "quiz_correct")
     save("quiz_correct")

@@ -82,6 +82,12 @@ endless practice on the full alphabet (see 5.4).
     2×2 layout, answer position rotated as today);
   - set size 3 (level 2): three options in one row;
   - set size 2 (level 1): two options in one row.
+- The option order is shuffled for **every** size (the answer-first pool
+  is rotated by a random offset before it is laid out), so the answer is
+  never in a fixed slot. In particular the small sets' rows no longer sit
+  in answer-first order, which used to let the row layout itself reveal
+  the answer (a level-1 row read "K M" or "M K": the first letter was
+  always the played one).
 - Unknown letters never appear on screen. (Consequence: a player who
   recognizes any letter in a small set can eliminate it as a distractor —
   intended, that is the recognition training.)

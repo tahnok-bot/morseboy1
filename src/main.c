@@ -199,7 +199,7 @@ static void tone_off(void) {
  * every element — including the last of the string — is followed by one
  * dot-length of silence. It is blocking: it waits each element and gap
  * out in a vsync() loop, so the caller yields the main loop for the
- * duration of the whole string (up to ~1.2 s for Q, "--.-").
+ * duration of the whole string (up to ~1.4 s for Q, "--.-": 84 frames).
  *
  * Speed: one dot-length = TONE_UNIT vblanks, 6 frames, about 100 ms
  * (~12 WPM) — comfortable for learning.
@@ -301,12 +301,14 @@ static const uint8_t QUIZ_ROW[4] = {6, 6, 11, 11};
  *
  * The first font_load after font_init() lands at base tile 0x00 (the same
  * slot the console font already occupies, so normal text is unchanged);
- * the second lands at 0x66-0xC5, the rest of the tile-data space. With
- * font_color(white, black) the recoloured font's glyphs are palette index 0
- * (lightest) on a field of index 3 (darkest) — a bit-wise invert of the
- * plain font — and its space glyph is a solid black tile. Both fonts are
- * the 96-tile IBM font, so 192 of the 256 DMG tile slots are used, leaving
- * 0xC6-0xFF free.
+ * the second lands at 0x66-0xC5. With font_color(white, black) the
+ * recoloured font's glyphs are palette index 0 (lightest) on a field of
+ * index 3 (darkest) — a bit-wise invert of the plain font — and its space
+ * glyph is a solid black tile. Both loads take the GBDK-2020 102-tile IBM
+ * font (the count lives in the font data, so a 96-tile font from an older
+ * GBDK would put the second load at 0x60 instead), leaving 0xCC-0xFF of
+ * the tile space free. INV_FONT_BASE in tools/screenshot.py must track
+ * this base tile.
  *
  * draw_feedback_box() switches to inv_font and prints the line with one
  * leading and one trailing space: the space glyphs are the solid black

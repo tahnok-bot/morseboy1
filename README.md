@@ -66,7 +66,7 @@ Notes:
   auto-repeat (12-frame release window), the same as the original Start
   handling.
 - The quiz holds the result up for ~2.5 s after each pick: an inverted
-  box reading `correct` when it is right, or `wrong, it was: X` when it
+  box reading `CORRECT` when it is right, or `WRONG, IT WAS X` when it
   is wrong, then the next letter is played. The quiz is opened with an A
   press, which is deliberately not counted as the answer to the first
   question.
@@ -161,8 +161,10 @@ The layout mGBA and rgbfix use — note the CGB flag is at 0x0143:
 | `morseboy1_ref_a.png` | reference screen, letter A with its Morse code |
 
 The feedback screenshots are captured by answering quiz questions until both
-outcomes appear; the specific letters are random per run (the quiz RNG seeds
-from the timer, as with the options in `morseboy1_quiz.png`).
+outcomes appear. The specific letters are random on real hardware (the quiz
+RNG seeds from the timer, as with the options in `morseboy1_quiz.png`), but
+deterministic under PyBoy (its boot timer starts at zero), so the captured
+PNGs are reproducible run to run.
 
 The palette maps DMG shades in hardware order — index 0 (the lightest,
 `DMG_WHITE`) to `0xFFFFFF` and index 3 (the darkest, `DMG_BLACK`) to

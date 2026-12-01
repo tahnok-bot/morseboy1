@@ -33,7 +33,10 @@ import pyboy
 
 ROM_PATH = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("build/morseboy1.gb")
 
-PALETTE = (0x000000, 0x333333, 0x999999, 0xFFFFFF)
+# DMG shade order, matching the ROM's BGP mapping: palette index 0 is the
+# brightest shade (DMG_WHITE = 0) and index 3 the darkest (DMG_BLACK = 3).
+# Not rendered here (audio-only check), kept consistent with screenshot.py.
+PALETTE = (0xFFFFFF, 0x999999, 0x333333, 0x000000)
 
 EXPECTED_HZ = 500.0
 HZ_TOLERANCE = 0.05  # allow +/-5%
@@ -156,9 +159,10 @@ check("silent after the letter finished", peak(tail) == 0, f"peak={peak(tail)}")
 
 # 7. Quiz: B back to the menu (selection stays on "ref"), move down to
 # "quiz", A opens it — quiz_start() plays the first letter immediately
-# (blocking, up to 72 frames for a 4-element letter). The letter is
-# random, so only the burst structure is checked. A is released right
-# away so the keyer tone cannot keep the APU on after the play.
+# (blocking, up to 84 frames for the longest letter, Q "--.-"). The
+# letter is random, so only the burst structure is checked. A is
+# released right away so the keyer tone cannot keep the APU on after the
+# play.
 pb.button_press("B")
 pb.tick(6)
 pb.button_release("B")
@@ -170,7 +174,9 @@ pb.tick(18)
 pb.button_press("A")
 pb.tick(1)  # frame in which the menu edge is accepted -> play starts
 pb.button_release("A")
-quiz_frames = collect_frames(80)  # covers the longest letter (72f)
+# The window starts ~2 frames into the play, so even the longest letter
+# (Q, 84f) produces tone bursts and gaps inside it (no tail check here).
+quiz_frames = collect_frames(80)
 q3 = peak(np.concatenate(quiz_frames))
 check("tone when the quiz letter is played", q3 > 0, f"peak={q3}")
 silent_q = sum(1 for f in quiz_frames if f.size and peak(f) == 0)
@@ -182,8 +188,11 @@ check(
 
 # 7b. The A keyer is muted on the quiz screen: holding A must stay
 # silent (the keyer buzz would otherwise sit on top of the Morse
-# playback). Holding also must not answer the question: the 12-frame
-# debounce window rejects the DMG auto-repeat edges of a held button.
+# playback). Note the initial press here is a fresh edge (A was released
+# long ago), so it may silently confirm the random question — the
+# 12-frame debounce only rejects the DMG auto-repeat edges of a held
+# button. Confirming makes no sound, so the silence check below holds
+# either way.
 pb.button_press("A")
 pb.tick(3)  # press propagation + ROM polling latency
 s_quiz_held = collect(30)
@@ -195,14 +204,16 @@ check(
 pb.button_release("A")
 pb.tick(18)  # release latency + A debounce window so step 8's tap counts
 
-# 8. Answer the (random) question: A confirms the current pick, the
-# feedback mark stays up 150 frames, then the next letter plays (up to
-# 72 frames). Wait all of that out, then Start replays the current
-# letter: expect the same burst structure.
+# 8. A confirms the (random) question — unless 7b's fresh press already
+# did (it can be absorbed while the entry letter is still playing), in
+# which case it is ignored here: the feedback state skips the confirm.
+# Either way the feedback mark stays up at most 150 frames, then the
+# next letter plays (up to 84 frames). Wait all of that out, then Start
+# replays the current letter: expect the same burst structure.
 pb.button_press("A")
 pb.tick(6)
 pb.button_release("A")
-pb.tick(12 + 150 + 72 + 6)  # debounce + feedback mark + next play + margin
+pb.tick(12 + 150 + 84 + 6)  # debounce + feedback mark + next play + margin
 pb.button_press("START")
 pb.tick(6)
 pb.button_release("START")

@@ -9,20 +9,28 @@ Usage:
 Defaults: build/morseboy1.gb -> screenshots/
 Outputs (names prefixed with the ROM stem, e.g. morseboy1):
   _welcome.png       SOS launch screen, as drawn by the ROM at start
-  _menu.png          main menu (Start from welcome)
-  _quiz.png          quiz screen, first question (menu -> quiz, A)
+  _menu.png          main menu (Start from welcome), items ref/quiz/level
+  _quiz_l1.png       Koch quiz, level 1: "lv 1", "new KM", two options
+  _quiz_l2.png       Koch quiz, level 2: three options in one row
+  _quiz_l4.png       Koch quiz, level 4: the 2x2 grid (four options)
+  _quiz_levelup.png  feedback box reading "LEVEL UP: ADD X" (a promotion)
+  _quiz_all26.png    feedback box reading "ALL 26 LEARNED" (one-shot)
   _quiz_correct.png  feedback box reading "CORRECT" (a right answer)
   _quiz_wrong.png    feedback box reading "WRONG, IT WAS X" (a miss)
+  _level_12.png      level screen at a mid level (12)
   _ref_a.png         reference screen, letter A (menu -> ref, A; letter A
                      only for now — left/right cycling exists but is not
                      exercised)
 
-The two feedback screenshots are captured by answering quiz questions until
-both the "CORRECT" and a "WRONG, IT WAS X" box have been drawn: the answer
-letter is one of the four random grid options, so confirming the same option
-repeatedly yields both outcomes, and the decoded feedback line selects the
-file. (The quiz RNG seeds from the timer, so the specific letters vary per
-run, as with the options shown in _quiz.png.)
+The quiz is the Koch-method quiz (docs/koch-quiz-spec.md): questions are
+drawn from the level's letter set, and 9 of the last 10 right promotes a
+level (the box then reads "LEVEL UP: ADD X", or "ALL 26 LEARNED" once,
+when the last letter X completes the alphabet). The captures are driven
+by reading the ROM's quiz state out of WRAM (addresses from the lcc
+-debug map file, must stay in sync with src/main.c), so the script
+always picks the correct option — or a deliberate miss — instead of
+guessing. The ROM's RNG seeds from the timer, which PyBoy starts at zero,
+so the specific letters are deterministic run to run.
 
 Timing notes:
   - PyBoy 2.x runs its built-in boot ROM first (~80 frames, a "PyBoy"
@@ -33,8 +41,15 @@ Timing notes:
     src/main.c: the button must read as released for 12 frames before a
     press edge is accepted), so every tap below waits that window out
     after releasing.
+  - An answered question shows the feedback box for FEEDBACK_FRAMES,
+    then plays the next letter (up to ~84 frames for a four-element
+    letter at 12 WPM). next_question() waits out both before any further
+    input, so no tap is ever delivered while the ROM's main loop is
+    blocked in play_morse() (a missed frame there would be sampled as a
+    spurious press edge afterwards).
 """
 
+import os
 import sys
 from pathlib import Path
 
@@ -44,8 +59,10 @@ ROM_PATH = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("build/morseboy1.gb"
 OUT_DIR = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("screenshots")
 STEM = ROM_PATH.stem
 
-# Must stay in sync with KEY_DEBOUNCE in src/main.c.
+# Must stay in sync with src/main.c.
 KEY_DEBOUNCE = 12
+FEEDBACK_FRAMES = 150  # quiz feedback box, QUIZ_FEEDBACK_FRAMES
+PLAYBACK_FRAMES = 100  # safe upper bound for play_morse() (worst case 84)
 
 # SOS welcome screen text: "s   o   s" (row 5) and "... --- ..." (row 6)
 # in the 20x18 tile map — see draw_sos() in src/main.c.
@@ -64,6 +81,14 @@ PALETTE = (0xFFFFFF, 0x999999, 0x333333, 0x000000)
 # font_load(font_ibm) in main() (the 1st sits at base 0x00, and the 102-tile
 # IBM font advances the base by 0x66). Must stay in sync with src/main.c.
 INV_FONT_BASE = 0x66
+
+# WRAM addresses of the ROM's quiz state (lcc -debug map file; must stay in
+# sync with src/main.c). quiz_state: 0 = waiting for a pick, 1 = feedback.
+ADDR_QUIZ_LEVEL = 0xC0F3
+ADDR_QUIZ_ANSWER = 0xC0F7
+ADDR_QUIZ_OPTS = 0xC0B1
+ADDR_QUIZ_STATE = 0xC0FA
+ADDR_START_LEVEL = 0xC0FF
 
 pb = pyboy.PyBoy(
     str(ROM_PATH),
@@ -117,56 +142,182 @@ def decode_feedback():
     return "".join(chr(r8[c] - INV_FONT_BASE + 0x20) for c in range(x0 + 1, x1))
 
 
-OUT_DIR.mkdir(parents=True, exist_ok=True)
+def quiz_ram():
+    """The quiz state out of WRAM: level, answer letter, on-screen options."""
+    return {
+        "level": mem[ADDR_QUIZ_LEVEL],
+        "answer": mem[ADDR_QUIZ_ANSWER],
+        "opts": [mem[ADDR_QUIZ_OPTS + i] for i in range(4)],
+        "start_level": mem[ADDR_START_LEVEL],
+    }
 
-# 1. Welcome (SOS) — wait out PyBoy's built-in boot ROM (logo frames),
-# then tick one more frame so the ROM's own drawing is what gets rendered.
-# Tick single frames so the rendered screen stays current.
-for _ in range(BOOT_WAIT_LIMIT):
-    tick(1)
-    if welcome_drawn():
-        break
-else:
-    print(f"SOS screen not drawn within {BOOT_WAIT_LIMIT} frames", file=sys.stderr)
-    sys.exit(1)
-tick(1)
-save("welcome")
 
-# 2. Menu — Start opens it from the welcome screen.
-tap("start")
-save("menu")
+def answer_slot(q):
+    """Index of the answering letter among the options on screen."""
+    for i in range(q["level"] + 1):
+        if q["opts"][i] == q["answer"]:
+            return i
+    raise RuntimeError(f"answer {q['answer']} not among options {q['opts']}")
 
-# 3. Quiz — menu selection is "ref" at first; move down to "quiz", press A.
-tap("down")
-tap("a")
-save("quiz")
 
-# 3b. Feedback box (success + error) — answer quiz questions until both the
-# "CORRECT" and a "WRONG, IT WAS X" box have been captured. The first
-# question's letter is still playing, so let it finish before answering.
-tick(120)
-got_correct = got_wrong = False
-for _ in range(20):
-    tap("a")       # confirm the current pick (slot 0; the answer rotates)
-    tick(30)       # let the feedback box be drawn
+def move_selection(target, size):
+    """Move the quiz selection from slot 0 to `target` (the ROM resets the
+    selection to 0 on every question)."""
+    if size >= 4:  # 2x2 grid: 0 1 / 2 3
+        if target == 1:
+            tap("right")
+        elif target == 2:
+            tap("down")
+        elif target == 3:
+            tap("right")
+            tap("down")
+    else:  # one-row grid: 0 1 [2], left wraps around
+        if target == 1:
+            tap("right")
+        elif target == 2:
+            tap("left")
+
+
+def answer_question(correct):
+    """Answer the current question right (or deliberately wrong). Returns
+    the decoded feedback box text; the box is still on screen."""
+    q = quiz_ram()
+    size = q["level"] + 1
+    slot = answer_slot(q)
+    target = slot if correct else (slot + 1) % size
+    if os.environ.get("SHOT_VERBOSE"):
+        print(f"  [ans] lv={q['level']} ans={chr(65+q['answer'])} "
+              f"opts={''.join(chr(65+o) for o in q['opts'][:size])} "
+              f"slot={slot} target={target} state={mem[ADDR_QUIZ_STATE]}")
+    move_selection(target, size)
+    tap("a")
+    tick(60)  # the box is drawn on the answering frame, up 150
     text = decode_feedback()
-    if text == "CORRECT" and not got_correct:
-        save("quiz_correct")
-        got_correct = True
-    elif text.startswith("WRONG") and not got_wrong:
-        save("quiz_wrong")
-        got_wrong = True
-    if got_correct and got_wrong:
-        break
-    tick(260)      # let the feedback expire and the next letter play
-if not (got_correct and got_wrong):
-    print("failed to capture both feedback outcomes", file=sys.stderr)
-    sys.exit(1)
+    if os.environ.get("SHOT_VERBOSE"):
+        print(f"  [box] state={mem[ADDR_QUIZ_STATE]} text={text!r}")
+    return text
 
-# 4. Reference, letter A — B back to the menu (selection stays on "quiz"),
-# move up to "ref", press A. The letter index is 0 (A) at this point and
-# left/right are never pressed, so the screen stays on A.
-tap("b")
-tap("up")
-tap("a")
-save("ref_a")
+
+def next_question():
+    """Wait out the rest of the feedback box and the next letter's
+    playback, so further input lands on a live main loop."""
+    tick(FEEDBACK_FRAMES + PLAYBACK_FRAMES)
+
+
+def expect(text, want, label):
+    if not text.startswith(want):
+        print(f"{label}: unexpected feedback {text!r} (want prefix {want!r})",
+              file=sys.stderr)
+        sys.exit(1)
+
+
+def main():
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    # 1. Welcome (SOS) — wait out PyBoy's built-in boot ROM (logo frames),
+    # then tick one more frame so the ROM's own drawing is what gets rendered.
+    for _ in range(BOOT_WAIT_LIMIT):
+        tick(1)
+        if welcome_drawn():
+            break
+    else:
+        print(f"SOS screen not drawn within {BOOT_WAIT_LIMIT} frames", file=sys.stderr)
+        sys.exit(1)
+    tick(1)
+    save("welcome")
+
+    # 2. Menu — Start opens it from the welcome screen (items: ref/quiz/level).
+    tap("start")
+    save("menu")
+
+    # 3. Koch quiz at the default start level (1): two options in one row.
+    # The menu selection moves down to "quiz", A opens the quiz.
+    tap("down")
+    tap("a")
+    tick(200)  # let question 1's letter finish playing
+    save("quiz_l1")
+
+    # 4. Plain CORRECT box: answer question 1 right (level 1 keeps the answer
+    # first in its one-row grid, so slot 0 — no movement needed).
+    text = answer_question(True)
+    expect(text, "CORRECT", "quiz_correct")
+    save("quiz_correct")
+    next_question()
+
+    # 5. Seven more right answers (Q2-Q8; the window holds 8 right so far).
+    for _ in range(7):
+        text = answer_question(True)
+        expect(text, "CORRECT", "run-up")
+        next_question()
+
+    # 6. WRONG box: a deliberate miss on question 9.
+    text = answer_question(False)
+    expect(text, "WRONG, IT WAS", "quiz_wrong")
+    save("quiz_wrong")
+    next_question()
+
+    # 7. LEVEL UP box: question 10 is right, the window holds 9 of 10, so the
+    # promotion fires and the box reads "LEVEL UP: ADD R" (level 2 adds R).
+    text = answer_question(True)
+    expect(text, "LEVEL UP: ADD R", "quiz_levelup")
+    save("quiz_levelup")
+    next_question()
+
+    # 8. Level 2 quiz: three options in one row (the new question's set is
+    # K M R).
+    save("quiz_l2")
+
+    # 9. Level screen: B to the menu (selection stays on "quiz"), down to
+    # "level", A opens it. The remembered level is 1; right x3 -> level 4,
+    # A starts the quiz there (set K M R S U, 2x2 grid).
+    tap("b")
+    tap("down")
+    tap("a")
+    tick(20)
+    for _ in range(3):
+        tap("right")
+    tick(20)
+    tap("a")
+    tick(200)
+    save("quiz_l4")
+    next_question()
+
+    # 10. Level screen at a mid level: B to the menu (selection stays on
+    # "level"), A re-opens it at the remembered level 4, right x8 -> level 12.
+    tap("b")
+    tap("a")
+    tick(20)
+    for _ in range(8):
+        tap("right")
+    tick(20)
+    save("level_12")
+
+    # 11. ALL 26 LEARNED box: right x12 -> level 24, A starts the quiz there;
+    # ten right answers promote into level 25, which adds the last letter X.
+    for _ in range(12):
+        tap("right")
+    tick(20)
+    tap("a")
+    tick(200)
+    for _ in range(9):
+        text = answer_question(True)
+        expect(text, "CORRECT", "all26 run-up")
+        next_question()
+    text = answer_question(True)
+    expect(text, "ALL 26 LEARNED", "quiz_all26")
+    save("quiz_all26")
+    next_question()
+
+    # 12. Reference, letter A — B back to the menu (selection stays on
+    # "level"), up x2 to "ref", A. The letter index is 0 (A) at this point and
+    # left/right are never pressed, so the screen stays on A.
+    tap("b")
+    tap("up")
+    tap("up")
+    tap("a")
+    save("ref_a")
+
+
+
+if __name__ == "__main__":
+    main()

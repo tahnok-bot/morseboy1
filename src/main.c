@@ -8,26 +8,44 @@
  *   once at boot, press start to enter the menu. There is no back
  *   navigation from the menu to this screen.
  *
- *   Menu (SCREEN_MENU): a two-item list — "ref" and "quiz" — navigable
- *   with up/down, the current selection marked with a ">" arrow.
- *   Pressing A opens the selected screen; B does nothing (the welcome
- *   screen is one-way).
+ *   Menu (SCREEN_MENU): a three-item list — "ref", "quiz", "level" —
+ *   navigable with up/down, the current selection marked with a ">"
+ *   arrow. Pressing A opens the selected screen; B does nothing (the
+ *   welcome screen is one-way).
  *
  *   Reference screen (SCREEN_REF): shows one alphabet letter with its
  *   Morse code beneath it. Left/right cycles through all 26 letters
  *   (hold to keep cycling); Start plays the Morse code of the current
  *   letter (see play_morse()); B returns to the menu.
  *
- *   Quiz screen (SCREEN_QUIZ): the "listen quiz". A random letter is
- *   played in Morse, then four letters are offered in a 2x2 grid (the
- *   answer plus three distractors). Up/down/left/right move the
- *   selection, A confirms the pick, Start replays the letter's Morse
- *   (blocking, like the reference screen), B returns to the menu. The
- *   top line shows the score "score C/T": C correct picks over T
- *   questions seen. After a pick the result stays up for ~2.5 s: the
- *   line between the rows is drawn as an inverted box (white on black,
- *   one-tile border) reading "CORRECT" or "WRONG, IT WAS X". Then the
- *   next letter is played at once. The A keyer is muted on this screen.
+ *   Quiz screen (SCREEN_QUIZ): the "listen quiz", a recognition version
+ *   of the Koch method (docs/koch-quiz-spec.md). A letter is played in
+ *   Morse — drawn from the current level's set (level N is the first
+ *   N+1 letters of the Koch order K M R S U A P T L O W I N J E F Y V G
+ *   Q Z H B C D X, so level 1 = K M and level 25 = all 26) — and the
+ *   player picks it from the letters on screen: a 2x2 grid of four for
+ *   a set of 4+ (answer plus three distractors from the set), or one
+ *   row of 2 or 3 for the two small sets. Unknown letters never appear.
+ *   A rolling window of the last 10 answers promotes one level on a
+ *   correct answer once 9 of the 10 are right (no demotion); the
+ *   feedback box then reads "LEVEL UP: ADD X" (or "ALL 26 LEARNED" once,
+ *   when the 25th/last letter X is added). Top line: "lv N  score C/T"
+ *   (level + session score), line 2: "new X" (the newest letter of the
+ *   set, "new KM" on level 1). After a pick the result stays up for
+ *   ~2.5 s in an inverted box (white on black, one-tile border), then
+ *   the next letter is played at once. Up/down/left/right move the
+ *   selection (one-row grids wrap left/right), A confirms the pick,
+ *   Start replays the letter (blocking, like the reference screen), B
+ *   returns to the menu. The A keyer is muted on this screen.
+ *
+ *   Level screen (SCREEN_LEVEL): "start level" header, the current
+ *   choice as "lv N", and the level's letter set wrapped from row 7
+ *   ("set K M R S ..."). Left/right change the level 1..25 (hold to
+ *   repeat, like the reference screen); A starts the quiz at that
+ *   level, B returns to the menu. The A press that opens this screen is
+ *   shielded for one frame (level_fresh), so it cannot also start the
+ *   quiz. The choice is remembered in plain RAM (resets to 1 on
+ *   power-off) and is also the level the "quiz" menu item starts at.
  *
  * Morse keyer: holding the A button sounds a ~500 Hz square wave (a
  * classic CW keyer tone); the tone lasts exactly as long as A is held,
@@ -50,6 +68,7 @@
 #include <gbdk/console.h>
 #include <gbdk/font.h>
 #include <stdio.h>
+#include <string.h>
 
 /* --- International Morse code for A..Z (index 0 = 'A', 25 = 'Z') ------- */
 static const char *const MORSE[26] = {
@@ -89,12 +108,14 @@ static const char *const MORSE[26] = {
 #define SCREEN_MENU   1
 #define SCREEN_REF    2
 #define SCREEN_QUIZ   3
+#define SCREEN_LEVEL  4
 
 /* Menu items, in list order (row = 5 + index). */
-#define MENU_ITEMS    2
+#define MENU_ITEMS    3
 static const char *const MENU_LABELS[MENU_ITEMS] = {
     "ref",  /* -> reference screen */
     "quiz", /* -> listen quiz screen */
+    "level" /* -> level screen */
 };
 
 static void draw_sos(void) {
@@ -120,6 +141,8 @@ static void draw_menu(uint8_t sel) {
     printf("%s", MENU_LABELS[0]);
     gotoxy(7, 6);
     printf("%s", MENU_LABELS[1]);
+    gotoxy(7, 7);
+    printf("%s", MENU_LABELS[2]);
     gotoxy(5, (uint8_t)(5 + sel));
     putchar('>');
 }
@@ -139,6 +162,29 @@ static void draw_alphabet(uint8_t idx) {
     gotoxy(0, 0);
     printf("%d/26", idx + 1);
 }
+
+/* --- Koch quiz state ----------------------------------------------------
+ *
+ * The quiz is a recognition version of the Koch method (full spec in
+ * docs/koch-quiz-spec.md): letters are played at a fixed 12 WPM, the
+ * question pool is the whole set learned so far, and a rolling window
+ * of the last 10 answers promotes one level on a correct answer once
+ * 9 of the 10 are right (no demotion, at most one level per answer).
+ * The state is plain RAM — there is no battery, so it resets on power-off
+ * and the starting level is chosen on the level screen each session.
+ */
+
+/* Koch letter order (G4FON / Coach Morse, letters only) as A..Z indices:
+ * level N is the set of the first N+1 letters — level 1 is the initial
+ * pair K M, each level adds one letter, level 25 is all 26. */
+static const uint8_t KOCH[26] = {
+    10, 12, 17, 18, 20,  /* K M R S U */
+     0, 15, 19, 11, 14,  /* A P T L O */
+    22,  8, 13,  9,  4,  /* W I N J E */
+     5, 24, 21,  6, 16,  /* F Y V G Q */
+    25,  7,  1,  2,  3,  /* Z H B C D */
+    23                      /* X */
+};
 
 /* --- Morse tone (sound channel 1, square wave) ---------------------------
  *
@@ -225,28 +271,39 @@ static void play_morse(const char *code) {
 
 /* --- Quiz (listen quiz) ---------------------------------------------------
  *
- * A random letter is picked and its Morse code played with play_morse()
- * (blocking; the APU is off when it returns), then four letters are
- * drawn in a 2x2 grid: the answer plus three distinct distractors, the
- * pool rotated so the answer is not always in slot 0.
+ * A letter is picked uniformly at random from the current level's set
+ * (Koch[0..quiz_level], see the Koch block above) and its Morse code is
+ * played with play_morse() (blocking; the APU is off when it returns),
+ * then the set's letters are drawn as the options: a 2x2 grid of the
+ * answer plus three distinct distractors for a set of 4+ (the pool
+ * rotated so the answer is not always in slot 0), or one centered row of
+ * 2 or 3 letters for the two small sets (answer first).
  *
- * Controls: up/down/left/right move the selection (press edge only —
- * four options, no hold-repeat), A confirms the pick, Start replays the
- * letter (handled in main's Start block, like the reference screen), B
- * returns to the menu (handled in main's B block).
+ * Controls: up/down/left/right move the selection (press edge only — no
+ * hold-repeat; one-row grids wrap left/right, up/down is ignored), A
+ * confirms the pick, Start replays the letter (handled in main's Start
+ * block, like the reference screen), B returns to the menu (handled in
+ * main's B block).
  *
- * Scoring: quiz_total counts every answered question ("seen"),
- * quiz_correct the right ones; the screen shows "score C/T". After a
- * pick the result stays up for QUIZ_FEEDBACK_FRAMES (~2.5 s): the line
- * between the rows is an inverted box (white on black with a one-tile
- * border, drawn with the recoloured font, see draw_feedback_box())
- * reading "CORRECT" or "WRONG, IT WAS X". Then the next question starts,
+ * Scoring and progression: quiz_total counts every answered question
+ * ("seen"), quiz_correct the right ones; the screen shows "lv N  score
+ * C/T" and the newest letter of the set ("new X"). Each answer is pushed
+ * into the rolling 10-answer window (quiz_window, reset on level change);
+ * a correct answer with a full window and >= 9 right promotes one level
+ * (quiz_judge), which sets the feedback line to "LEVEL UP: ADD X" — or
+ * "ALL 26 LEARNED" once, when the promotion completes the alphabet. The
+ * result stays up for QUIZ_FEEDBACK_FRAMES (~2.5 s) in an inverted box
+ * (white on black with a one-tile border, drawn with the recoloured
+ * font, see draw_feedback_box()) reading "CORRECT", "WRONG, IT WAS X",
+ * "LEVEL UP: ADD X" or "ALL 26 LEARNED". Then the next question starts,
  * which plays its letter at once — so the tone is the cue that the new
  * question is up.
  */
 #define QUIZ_ANSWER     0 /* state: waiting for the player's pick */
 #define QUIZ_FEEDBACK   1 /* state: showing the feedback box */
 #define QUIZ_FEEDBACK_FRAMES 150 /* frames the feedback box stays up */
+#define QUIZ_PROMOTE    9  /* right answers in a full window to promote */
+#define QUIZ_MAX_LEVEL  25 /* the level holding all 26 letters */
 
 /* 16-bit LCG (Numerical Recipes constants): full 2^16 period for every
  * non-zero state, and the low byte is well spread (verified: % 26 and
@@ -267,14 +324,33 @@ static uint8_t rand_u8(void) {
     return (uint8_t)rnd_state;
 }
 
-static uint8_t quiz_total = 0;  /* questions answered (seen) */
+static uint8_t quiz_level = 1;  /* Koch level 1..25 (set by quiz_start) */
+static uint8_t quiz_qsize = 2;  /* set size of the current question (the
+                                  level when it was posed) — the option
+                                  layout must not change mid-question when
+                                  a promotion raises quiz_level */
+static uint8_t quiz_total = 0;  /* questions answered (seen), all levels */
 static uint8_t quiz_correct = 0;/* right picks */
 static uint8_t quiz_answer = 0; /* A..Z index of the current letter */
-static uint8_t quiz_opts[4];    /* A..Z index of the four grid options */
-static uint8_t quiz_sel = 0;    /* selected option, 0..3 */
+static uint8_t quiz_opts[4];    /* A..Z index of the grid options (set size) */
+static uint8_t quiz_sel = 0;    /* selected option, 0..set size-1 */
 static uint8_t quiz_fresh = 0;  /* 1 on the frame quiz_start() ran */
 static uint8_t quiz_state = QUIZ_ANSWER;
 static uint8_t quiz_feedback = 0;/* frames of feedback left */
+static char quiz_msg[16];        /* feedback-box line of the current box */
+
+/* Rolling window of the last 10 answers of the current level (1 =
+ * correct): full with >= QUIZ_PROMOTE right, a correct answer promotes
+ * and the window resets for the new level. */
+static uint8_t quiz_window[10];
+static uint8_t quiz_wcount = 0;   /* answers in the window, <= 10 */
+static uint8_t quiz_wcorrect = 0; /* right answers in the window */
+static uint8_t quiz_all26 = 0;    /* "ALL 26 LEARNED" already shown */
+
+static uint8_t start_level = 1;   /* level-screen selection 1..25; also the
+                                    level the "quiz" menu item starts at
+                                    (plain RAM, resets to 1 on power-off) */
+static uint8_t level_fresh = 0;   /* 1 on the frame after entry: shields A */
 
 /* Option grid: 2x2, letters at (6,6) (15,6) (6,11) (15,11); the
  * selection mark sits one column left of the letter. Rows 7-9 (between
@@ -283,9 +359,8 @@ static uint8_t quiz_feedback = 0;/* frames of feedback left */
 static const uint8_t QUIZ_COL[4] = {6, 15, 6, 15};
 static const uint8_t QUIZ_ROW[4] = {6, 6, 11, 11};
 
-#define QUIZ_DRAW_ANSWER 0 /* mark: ">" on the selected option */
-#define QUIZ_DRAW_OK     1 /* inverted CORRECT box */
-#define QUIZ_DRAW_WRONG  2 /* inverted WRONG, IT WAS X box */
+#define QUIZ_DRAW_ANSWER  0 /* mark: ">" on the selected option */
+#define QUIZ_DRAW_FEEDBACK 1 /* inverted feedback box (quiz_msg) */
 
 /* Inverted (white-on-black) feedback box.
  *
@@ -346,26 +421,56 @@ static void draw_feedback_box(const char *s) {
 }
 
 static void draw_quiz(uint8_t mode) {
+    uint8_t size = quiz_qsize;
+    /* How many options are actually on screen: the 2x2 grid always shows
+     * four (the answer plus three distractors), the small sets show all
+     * of their letters. The layout arrays hold four at most, so this is
+     * the loop bound for the option draws below. */
+    uint8_t nopt = (size >= 4) ? 4 : size;
+    uint8_t cols[4], rows[4];
+    uint8_t i, len = 0;
+    char line[24];
     cls();
-    gotoxy(5, 1);
-    printf("score %u/%u", quiz_correct, quiz_total);
-    gotoxy(QUIZ_COL[0], QUIZ_ROW[0]);
-    putchar('A' + quiz_opts[0]);
-    gotoxy(QUIZ_COL[1], QUIZ_ROW[1]);
-    putchar('A' + quiz_opts[1]);
-    gotoxy(QUIZ_COL[2], QUIZ_ROW[2]);
-    putchar('A' + quiz_opts[2]);
-    gotoxy(QUIZ_COL[3], QUIZ_ROW[3]);
-    putchar('A' + quiz_opts[3]);
+    /* Row 1: level + session score, centered. It is at most 20 chars
+     * ("lv 25  score 255/255"), so it always fits on one line. */
+    sprintf(line, "lv %u  score %u/%u", quiz_level, quiz_correct, quiz_total);
+    while (line[len]) len++;
+    gotoxy((uint8_t)((20 - len) / 2), 1);
+    printf("%s", line);
+    /* Row 2: the letter most recently added to the set (level 1 is the
+     * initial pair, so it shows both). */
+    gotoxy(7, 2);
+    if (quiz_level == 1) {
+        printf("new KM");
+    } else {
+        printf("new %c", (char)('A' + KOCH[quiz_level]));
+    }
+    /* Option layout: the 2x2 grid for a set of 4+; one centered row for
+     * the two small sets (docs/koch-quiz-spec.md section 7.1). It is
+     * derived from the question's own set size (quiz_qsize), so a
+     * promotion mid-feedback keeps the answered question's options as
+     * they were on screen. */
+    if (size >= 4) {
+        for (i = 0; i < 4; i++) {
+            cols[i] = QUIZ_COL[i];
+            rows[i] = QUIZ_ROW[i];
+        }
+    } else if (size == 3) {
+        cols[0] = 7;  cols[1] = 10; cols[2] = 13;
+        rows[0] = 6;  rows[1] = 6;  rows[2] = 6;
+    } else { /* size == 2 */
+        cols[0] = 9;  cols[1] = 10;
+        rows[0] = 6;  rows[1] = 6;
+    }
+    for (i = 0; i < nopt; i++) {
+        gotoxy(cols[i], rows[i]);
+        putchar((char)('A' + quiz_opts[i]));
+    }
     if (mode == QUIZ_DRAW_ANSWER) {
-        gotoxy((uint8_t)(QUIZ_COL[quiz_sel] - 1), QUIZ_ROW[quiz_sel]);
+        gotoxy((uint8_t)(cols[quiz_sel] - 1), rows[quiz_sel]);
         putchar('>');
-    } else if (mode == QUIZ_DRAW_OK) {
-        draw_feedback_box("CORRECT");
-    } else { /* QUIZ_DRAW_WRONG */
-        char line[16];
-        sprintf(line, "WRONG, IT WAS %c", 'A' + quiz_answer);
-        draw_feedback_box(line);
+    } else { /* QUIZ_DRAW_FEEDBACK */
+        draw_feedback_box(quiz_msg);
     }
     gotoxy(3, 14);
     printf("A:pick B:menu");
@@ -373,46 +478,152 @@ static void draw_quiz(uint8_t mode) {
     printf("start:replay");
 }
 
+/* Push one answer into the rolling 10-answer window; the oldest drops
+ * out once the window is full. */
+static void quiz_record(uint8_t ok) {
+    uint8_t i;
+    if (quiz_wcount < 10) {
+        quiz_window[quiz_wcount] = ok;
+        quiz_wcount++;
+    } else {
+        quiz_wcorrect -= quiz_window[0];
+        for (i = 0; i < 9; i++)
+            quiz_window[i] = quiz_window[i + 1];
+        quiz_window[9] = ok;
+    }
+    if (ok) quiz_wcorrect++;
+}
+
+/* Choose the feedback line for one answered question and apply the Koch
+ * promotion rule: on a correct answer, a full window with
+ * >= QUIZ_PROMOTE right raises the level by one (at most one per answer,
+ * never demoted) and the window resets for the new level. */
+static void quiz_judge(uint8_t ok) {
+    if (ok && quiz_wcount == 10 && quiz_wcorrect >= QUIZ_PROMOTE
+            && quiz_level < QUIZ_MAX_LEVEL) {
+        quiz_level++;
+        quiz_wcount = 0;
+        quiz_wcorrect = 0;
+        if (quiz_level == QUIZ_MAX_LEVEL) {
+            /* The promotion added the last letter (X). */
+            if (!quiz_all26) {
+                strcpy(quiz_msg, "ALL 26 LEARNED");
+                quiz_all26 = 1;
+            } else {
+                strcpy(quiz_msg, "CORRECT");
+            }
+        } else {
+            sprintf(quiz_msg, "LEVEL UP: ADD %c", (char)('A' + KOCH[quiz_level]));
+        }
+    } else if (ok) {
+        strcpy(quiz_msg, "CORRECT");
+    } else {
+        sprintf(quiz_msg, "WRONG, IT WAS %c", (char)('A' + quiz_answer));
+    }
+}
+
 static void quiz_new_question(void) {
+    uint8_t size = (uint8_t)(quiz_level + 1);
     uint8_t pool[4];
+    quiz_qsize = size;
     uint8_t used[26];
     uint8_t i;
     for (i = 0; i < 26; i++) used[i] = 0;
-    quiz_answer = (uint8_t)(rand_u8() % 26);
+    /* Answer: uniform from the current level's set. */
+    quiz_answer = KOCH[rand_u8() % size];
     used[quiz_answer] = 1;
     pool[0] = quiz_answer;
+    /* The rest of the options come from the same set, so no unknown
+     * letter ever appears on screen. */
     i = 1;
-    while (i < 4) {
-        uint8_t d = (uint8_t)(rand_u8() % 26);
+    while (i < size && i < 4) {
+        uint8_t d = KOCH[rand_u8() % size];
         if (!used[d]) {
             used[d] = 1;
             pool[i] = d;
             i++;
         }
     }
-    /* Rotate so the answer is not always in slot 0. */
-    i = (uint8_t)(rand_u8() % 4);
-    quiz_opts[0] = pool[(uint8_t)(1 + i) & 3];
-    quiz_opts[1] = pool[(uint8_t)(2 + i) & 3];
-    quiz_opts[2] = pool[(uint8_t)(3 + i) & 3];
-    quiz_opts[3] = pool[i];
+    if (size >= 4) {
+        /* Rotate so the answer is not always in slot 0. */
+        i = (uint8_t)(rand_u8() % 4);
+        quiz_opts[0] = pool[(uint8_t)(1 + i) & 3];
+        quiz_opts[1] = pool[(uint8_t)(2 + i) & 3];
+        quiz_opts[2] = pool[(uint8_t)(3 + i) & 3];
+        quiz_opts[3] = pool[i];
+    } else {
+        /* Small set: natural order (answer first) in the one-row grid. */
+        for (i = 0; i < size; i++)
+            quiz_opts[i] = pool[i];
+    }
     quiz_sel = 0;
     draw_quiz(QUIZ_DRAW_ANSWER);
     play_morse(MORSE[quiz_answer]); /* blocking; leaves the APU off */
 }
 
-static void quiz_start(void) {
+static void quiz_start(uint8_t level) {
+    quiz_level = level;
     quiz_total = 0;
     quiz_correct = 0;
+    quiz_wcount = 0;
+    quiz_wcorrect = 0;
+    quiz_all26 = 0;
     quiz_state = QUIZ_ANSWER;
     quiz_feedback = 0;
+    quiz_qsize = 2; /* quiz_new_question() sets the real size */
     /* The quiz is opened with an A press; that same press must not count
      * as the answer to question 1. quiz_fresh shields the entry frame
-     * (the menu handler and the quiz handler run in the same loop
-     * iteration, so the press edge is still live there). */
+     * (the menu/level-screen handler and the quiz handler run in the
+     * same loop iteration, so the press edge is still live there). */
     quiz_fresh = 1;
     rand_seed();
     quiz_new_question();
+}
+
+/* --- Level screen ---------------------------------------------------------
+ *
+ * "start level" header (row 4), the choice as "lv N" (row 6, centered)
+ * and the level's letter set wrapped from row 7 as one text flow
+ * ("set K M R S ..."), the hint line on row 15. Left/right change the
+ * level 1..25 with hold-repeat (main loop), A starts the quiz at that
+ * level, B returns to the menu. The screen doubles as a letter-set
+ * reference for any level.
+ */
+
+/* Put one character of the set flow, wrapping past column 19 onto the
+ * next row (the flow starts at row 7, column 0). */
+static void lvl_put(uint8_t *x, uint8_t *y, char c) {
+    if (*x >= 20) {
+        *x = 0;
+        (*y)++;
+    }
+    gotoxy(*x, *y);
+    putchar(c);
+    (*x)++;
+}
+
+static void draw_level(void) {
+    uint8_t size = (uint8_t)(start_level + 1);
+    uint8_t i, x = 0, y = 7;
+    uint8_t len = 0;
+    char line[8];
+    cls();
+    gotoxy(4, 4);
+    printf("start level");
+    sprintf(line, "lv %u", start_level);
+    while (line[len]) len++;
+    gotoxy((uint8_t)((20 - len) / 2), 6);
+    printf("%s", line);
+    lvl_put(&x, &y, 's');
+    lvl_put(&x, &y, 'e');
+    lvl_put(&x, &y, 't');
+    lvl_put(&x, &y, ' ');
+    for (i = 0; i < size; i++) {
+        lvl_put(&x, &y, (char)('A' + KOCH[i]));
+        if (i + 1 < size) lvl_put(&x, &y, ' ');
+    }
+    gotoxy(3, 15);
+    printf("A:start B:menu");
 }
 
 void main(void) {
@@ -451,6 +662,9 @@ void main(void) {
     uint8_t start_quiet = 0xFF;/* frames since Start/B/A last read as released */
     uint8_t b_quiet = 0xFF;
     uint8_t a_quiet = 0xFF;
+
+    /* Statics are zero-initialised; levels are 1-based. */
+    start_level = 1;
 
     while (1) {
         vsync();
@@ -510,7 +724,8 @@ void main(void) {
          * Debounced like Start. */
         if (j & J_B) {
             if ((pressed & J_B) && b_quiet >= KEY_DEBOUNCE) {
-                if (screen == SCREEN_REF || screen == SCREEN_QUIZ) {
+                if (screen == SCREEN_REF || screen == SCREEN_QUIZ
+                        || screen == SCREEN_LEVEL) {
                     screen = SCREEN_MENU;
                     draw_menu(menu_sel);
                 }
@@ -536,12 +751,17 @@ void main(void) {
                 if (menu_sel == 0) {
                     screen = SCREEN_REF;
                     draw_alphabet(letter);
-                } else {
+                } else if (menu_sel == 1) {
                     screen = SCREEN_QUIZ;
-                    /* Picks the first letter and plays it (blocking),
-                     * like the reference screen's Start. */
-                    quiz_start();
+                    /* Starts at the level-screen selection (default 1) and
+                     * plays the first letter (blocking), like the
+                     * reference screen's Start. */
+                    quiz_start(start_level);
                     tone_playing = 0; /* play_morse() left the APU off */
+                } else {
+                    screen = SCREEN_LEVEL;
+                    draw_level();
+                    level_fresh = 1;
                 }
             }
         }
@@ -572,27 +792,81 @@ void main(void) {
             }
         }
 
-        /* Quiz: up/down/left/right move the 2x2 selection (press edge
-         * only), A confirms the pick (debounced like the menu). During
-         * the feedback box the input is ignored except for B (above). */
+        /* Level screen: left/right change the start level 1..25 (clamp at
+         * the ends, hold-repeat like the reference screen), A starts the
+         * quiz at that level (debounced like the menu). */
+        if (screen == SCREEN_LEVEL) {
+            if (level_fresh) {
+                level_fresh = 0;   /* swallow the A that opened this screen */
+            } else if ((j & J_A) && (pressed & J_A) && a_quiet >= KEY_DEBOUNCE) {
+                screen = SCREEN_QUIZ;
+                quiz_start(start_level);
+                tone_playing = 0; /* play_morse() left the APU off */
+            } else if (j & J_LEFT) {
+                if ((pressed & J_LEFT) || rep_left == 0) {
+                    if (start_level > 1) {
+                        start_level--;
+                        draw_level();
+                    }
+                    rep_left = 8;
+                } else {
+                    rep_left--;
+                }
+            } else {
+                rep_left = 8;
+            }
+            if (j & J_RIGHT) {
+                if ((pressed & J_RIGHT) || rep_right == 0) {
+                    if (start_level < 25) {
+                        start_level++;
+                        draw_level();
+                    }
+                    rep_right = 8;
+                } else {
+                    rep_right--;
+                }
+            } else {
+                rep_right = 8;
+            }
+        }
+
+        /* Quiz: up/down/left/right move the selection (press edge only —
+         * the 2x2 grid toggles, the one-row grids wrap within the row,
+         * up/down is ignored there), A confirms the pick (debounced like
+         * the menu). During the feedback box the input is ignored except
+         * for B (above). */
         if (screen == SCREEN_QUIZ) {
             if (quiz_fresh) {
                 quiz_fresh = 0; /* entry frame: ignore the opening A press */
             } else if (quiz_state == QUIZ_ANSWER) {
-                if (pressed & (J_UP | J_DOWN)) {
-                    quiz_sel = (uint8_t)(quiz_sel ^ 2);
-                    draw_quiz(QUIZ_DRAW_ANSWER);
-                } else if (pressed & (J_LEFT | J_RIGHT)) {
-                    quiz_sel = (uint8_t)(quiz_sel ^ 1);
-                    draw_quiz(QUIZ_DRAW_ANSWER);
+                uint8_t size = (uint8_t)(quiz_level + 1);
+                uint8_t moved = 0;
+                if (size >= 4) {
+                    if (pressed & (J_UP | J_DOWN)) {
+                        quiz_sel = (uint8_t)(quiz_sel ^ 2);
+                        moved = 1;
+                    } else if (pressed & (J_LEFT | J_RIGHT)) {
+                        quiz_sel = (uint8_t)(quiz_sel ^ 1);
+                        moved = 1;
+                    }
+                } else if (pressed & J_LEFT) {
+                    quiz_sel = (uint8_t)((quiz_sel + size - 1) % size);
+                    moved = 1;
+                } else if (pressed & J_RIGHT) {
+                    quiz_sel = (uint8_t)((quiz_sel + 1) % size);
+                    moved = 1;
                 }
+                if (moved)
+                    draw_quiz(QUIZ_DRAW_ANSWER);
                 if ((pressed & J_A) && a_quiet >= KEY_DEBOUNCE) {
                     uint8_t ok = (uint8_t)(quiz_opts[quiz_sel] == quiz_answer);
                     quiz_total++;
                     if (ok) quiz_correct++;
+                    quiz_record(ok);
+                    quiz_judge(ok); /* may promote and set quiz_msg */
                     quiz_state = QUIZ_FEEDBACK;
                     quiz_feedback = QUIZ_FEEDBACK_FRAMES;
-                    draw_quiz(ok ? QUIZ_DRAW_OK : QUIZ_DRAW_WRONG);
+                    draw_quiz(QUIZ_DRAW_FEEDBACK);
                 }
             } else if (quiz_feedback > 0) {
                 quiz_feedback--;

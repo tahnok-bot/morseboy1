@@ -12,14 +12,16 @@ drawn with GBDK's built-in 8x8 console font. Holding the A button sounds a
 A answers questions); the tone lasts exactly as long as A is held
 (see [Sound](docs/sound.md)).
 
-Start opens a menu listing the two modes — `ref` (A..Z Morse reference)
-and `quiz` (the "listen quiz" mode: the ROM plays a random letter's Morse
-code and you pick it from four on-screen letters; the score of correct
-answers over questions seen is shown at the top).
+Start opens a menu listing the three modes — `ref` (A..Z Morse
+reference), `quiz` (the Koch learning quiz: the ROM plays a random letter's
+Morse code and you pick it from on-screen letters; levels grow the letter
+set one Koch letter at a time, K M first, X last), and `level` (choose
+the level the quiz starts at, with the level's letter set shown).
 Up/Down moves the `>` marker, A opens the selected mode, and B goes back
 from a mode to the menu. The start screen is the welcome screen, like in
 old games: it shows once at boot and there is no back from the menu to it
-(see [Screens and controls](#screens-and-controls)).
+(see [Screens and controls](#screens-and-controls); quiz design in
+[docs/koch-quiz-spec.md](docs/koch-quiz-spec.md)).
 
 ## Quick start
 
@@ -48,9 +50,10 @@ Keys: `Z`/`X` = B/A, `Enter` = Start, `Shift` = Select, arrows = d-pad, `P` = pa
 | Screen | Shows | Keys |
 | --- | --- | --- |
 | Start | `s o s` with `... --- ...` | `Start` → menu |
-| Menu | list of `ref` / `quiz`; `>` marks the selection (starts on `ref`) | `Up`/`Down` move, `A` opens the selected mode, `B` does nothing (the welcome screen is one-way) |
+| Menu | list of `ref` / `quiz` / `level`; `>` marks the selection (starts on `ref`) | `Up`/`Down` move, `A` opens the selected mode, `B` does nothing (the welcome screen is one-way) |
 | Reference | one letter A..Z with its Morse code, `n/26` counter | `Left`/`Right` cycle (hold to repeat), `B` → menu |
-| Quiz | `score C/T` (correct/seen), a 2x2 grid of four letters, `>` marks the selection | on entry and after each answer a random letter's Morse code is played; `Left`/`Right`/`Up`/`Down` move the selection, `A` answers, `Start` replays the current letter, `B` → menu |
+| Quiz | `lv N  score C/T` (correct/seen, all levels), `new X` (the level's newest letter), a 2x2 grid of four letters for set ≥ 4, one centered row for set 2–3, `>` marks the selection | on entry and after each answer a random letter's Morse code is played; `Left`/`Right`/`Up`/`Down` move the selection, `A` answers, `Start` replays the current letter, `B` → menu |
+| Level | `start level` header, `lv N`, the level's letter set wrapped from row 7 | `Left`/`Right` change the level 1..25 (hold to repeat), `A` starts the quiz at that level, `B` → menu |
 
 Notes:
 
@@ -66,10 +69,17 @@ Notes:
   auto-repeat (12-frame release window), the same as the original Start
   handling.
 - The quiz holds the result up for ~2.5 s after each pick: an inverted
-  box reading `CORRECT` when it is right, or `WRONG, IT WAS X` when it
-  is wrong, then the next letter is played. The quiz is opened with an A
+  box reading `CORRECT` when it is right, `WRONG, IT WAS X` when it is
+  wrong, `LEVEL UP: ADD X` when a full rolling window of 10 answers has
+  at least 9 right and the level grows by one Koch letter, or `ALL 26
+  LEARNED` (once) when the promotion into level 25 adds the last letter
+  (X). Then the next letter is played. The quiz is opened with an A
   press, which is deliberately not counted as the answer to the first
   question.
+- The level screen's choice (plain RAM, resets to 1 on power-off) is also
+  the level the `quiz` menu item starts at — the resume mechanism, since
+  the ROM has no battery or flash. The A press that opens the level
+  screen is shielded for one frame so it cannot also start the quiz.
 
 ## Layout
 
@@ -91,6 +101,7 @@ Deeper details live in [docs/](docs/):
 
 | Doc | Contents |
 | --- | --- |
+| [docs/koch-quiz-spec.md](docs/koch-quiz-spec.md) | Koch learning quiz: letter order, question generation, promotion window, level screen, screens | 
 | [docs/build-pipeline.md](docs/build-pipeline.md) | lcc build, post-link header completion, DMG/runtime notes, ROM map and cartridge header |
 | [docs/pixel-verification.md](docs/pixel-verification.md) | PyBoy screenshot workflow, screenshot list, palette order, 16-byte tile format |
 | [docs/sound.md](docs/sound.md) | APU Morse keyer implementation and headless audio checks |

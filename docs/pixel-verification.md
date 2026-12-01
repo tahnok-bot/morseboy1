@@ -12,17 +12,24 @@ make venv                        # one-time: PyBoy + Pillow in .venv/
 | File | Shows |
 | --- | --- |
 | `morseboy1_welcome.png` | SOS launch screen: `s   o   s` at row 5 (columns 5, 9, 13) with `... --- ...` at row 6 |
-| `morseboy1_menu.png` | main menu (`ref` / `quiz`), selection on `ref` |
-| `morseboy1_quiz.png` | quiz screen: `score 0/0` and the four random grid options |
+| `morseboy1_menu.png` | main menu (`ref` / `quiz` / `level`), selection on `ref` |
+| `morseboy1_quiz_l1.png` | level-1 quiz: `lv 1  score 0/0`, `new KM`, the K/M options in one centered row |
 | `morseboy1_quiz_correct.png` | right answer: inverted `CORRECT` box |
 | `morseboy1_quiz_wrong.png` | wrong answer: inverted `WRONG, IT WAS X` box |
+| `morseboy1_quiz_levelup.png` | promotion: inverted `LEVEL UP: ADD X` box (9 of 10 right in the rolling window) |
+| `morseboy1_quiz_l2.png` | level-2 quiz after promotion: three options in one centered row |
+| `morseboy1_quiz_l4.png` | level-4 quiz: `new U`, four options in the 2x2 grid |
+| `morseboy1_level_12.png` | level screen at `lv 12`: header, centered level, the 13-letter set wrapped from row 7 |
+| `morseboy1_quiz_all26.png` | promotion into level 25 (last letter X): inverted `ALL 26 LEARNED` box |
 | `morseboy1_ref_a.png` | reference screen, letter A with its Morse code |
 
-The feedback screenshots are captured by answering quiz questions until both
-outcomes appear. The specific letters are random on real hardware (the quiz
-RNG seeds from the timer, as with the options in `morseboy1_quiz.png`), but
-deterministic under PyBoy (its boot timer starts at zero), so the captured
-PNGs are reproducible run to run.
+The script drives a scripted answer sequence (all right except one, then
+right again until a promotion, navigation through the level screen, and a
+10-of-10 run at level 24 for the `ALL 26 LEARNED` box). The specific
+letters are random on real hardware (the quiz RNG seeds from the timer, as
+with the options in `morseboy1_quiz_l1.png`), but deterministic under PyBoy
+(its boot timer starts at zero), so the captured PNGs are reproducible run
+to run.
 
 ## Palette order
 

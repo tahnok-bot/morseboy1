@@ -459,7 +459,10 @@ static void draw_quiz(uint8_t mode) {
         cols[0] = 7;  cols[1] = 10; cols[2] = 13;
         rows[0] = 6;  rows[1] = 6;  rows[2] = 6;
     } else { /* size == 2 */
-        cols[0] = 9;  cols[1] = 10;
+        /* Three-column spacing (like the size-3 row): the selection mark
+         * is drawn one column left of the letter, so adjacent columns
+         * would let option 1's mark overwrite option 0's letter. */
+        cols[0] = 8;  cols[1] = 11;
         rows[0] = 6;  rows[1] = 6;
     }
     for (i = 0; i < nopt; i++) {

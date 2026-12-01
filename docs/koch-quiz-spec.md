@@ -153,7 +153,8 @@ row 15:  start:replay
 - Row 2 shows the level's newest letter only (the full set is browsable on
   the level screen). Open question Q4 if a fuller readout is wanted.
 - Grid: for set sizes 2 and 3 the options sit in a single centered row
-  (2 options: columns 9/10; 3 options: columns 7/10/13); Left/Right moves
+  (2 options: columns 8/11 — three apart, so the " mark left of a letter
+  never overlaps the other; 3 options: columns 7/10/13); Left/Right moves
   within the row (wrap), Up/Down is ignored. For set size ≥ 4 the existing
   2×2 grid and its movement logic are unchanged.
 - Start replay, B to menu, A keyer muted on quiz, A-press shield on entry:

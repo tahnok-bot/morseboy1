@@ -59,7 +59,7 @@ test: rom
 
 # --- checks (aggregated gate: make check) -----------------------------------
 
-check: rom check-header check-rom check-shell check-js
+check: rom check-header check-rom check-shell check-js check-morse
 
 # Validate the post-link DMG header: 48-byte Nintendo logo at 0x104..0x133,
 # CGB flag 0x00 (DMG-only) at 0x143, header + global checksums.
@@ -70,6 +70,15 @@ check-header: rom
 venv:
 	python3 -m venv .venv
 	.venv/bin/pip install -q pyboy pillow
+
+# Unit tests for the Morse generator (pure Python, stdlib-only).
+check-morse:
+	python3 tools/test_morse_gen.py
+
+# Feed generated Morse into the ROM as A-button presses via PyBoy (sound on).
+# Usage: make morse-play TEXT="SOS" WPM=12
+morse-play: rom venv
+	.venv/bin/python tools/morse_play.py $(ROM) $(or $(TEXT),SOS) $(or $(WPM),12)
 
 # PyBoy headless pixel capture -> build/morseboy1_frame.png
 screenshot: rom

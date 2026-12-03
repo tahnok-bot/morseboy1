@@ -19,6 +19,7 @@ LCC       := $(GBDK_ROOT)/bin/lcc
 MGBA      := $(TOOLS)/mgba-headless
 
 CSOURCES  := src/main.c
+VENV_PY   := .venv/bin/python
 
 # Explicit platform selection (per GBDK-2020 docs; lcc's default is the same).
 # Verified: adding -Wa-l/-Wl-m/-Wl-j only emits a .noi symbol file and does
@@ -43,7 +44,8 @@ $(ROM): $(CSOURCES) | $(BUILD)
 	$(LCC) $(LCCFLAGS) -o $@ $(CSOURCES)
 	# GBDK's link step leaves the DMG header incomplete; patch logo, flag,
 	# title and checksums so the ROM boots on real hardware (rgbfix's job).
-	.venv/bin/python tools/fix_header.py $@ $(NAME)
+	# fix_header.py is stdlib-only, so plain python3 suffices — no venv needed.
+	python3 tools/fix_header.py $@ $(NAME)
 
 test: rom
 	# run the ROM for a couple of seconds; mGBA exits non-zero on invalid ROMs,
@@ -64,19 +66,18 @@ check: rom check-header check-rom check-shell check-js
 # Validate the post-link DMG header: 48-byte Nintendo logo at 0x104..0x133,
 # CGB flag 0x00 (DMG-only) at 0x143, header + global checksums.
 check-header: rom
-	.venv/bin/python tools/check_header.py $(ROM)
+	python3 tools/check_header.py $(ROM)
 
-# PyBoy venv used by tools/screenshot.py (check_header.py is stdlib-only).
-venv:
+# Python venv (PyBoy + Pillow) used by tools/screenshot.py.
+$(VENV_PY):
 	python3 -m venv .venv
 	.venv/bin/pip install -q pyboy pillow
 
+venv: $(VENV_PY)
+
 # PyBoy headless pixel capture -> build/morseboy1_frame.png
-screenshot: rom
-	@if [ ! -x .venv/bin/python ]; then \
-		echo "screenshot: .venv missing — run 'make venv' first"; exit 1; \
-	fi
-	.venv/bin/python tools/screenshot.py $(ROM)
+screenshot: rom $(VENV_PY)
+	$(VENV_PY) tools/screenshot.py $(ROM)
 
 # Existing mGBA headless smoke test (timeout 2; 124 = booted & running).
 check-rom: test

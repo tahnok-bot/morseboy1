@@ -76,7 +76,8 @@ endless practice on the full alphabet (see 5.4).
 ## 4. Question generation
 
 - The question letter is picked **uniformly at random from the current
-  level's set** (reusing the existing 16-bit LCG).
+  level's set** (GBDK's built-in 16-bit LCG, `rand()` from `<rand.h>`;
+  the high byte of the state, drawn modulo the set size).
 - The grid offers **only letters from the current set**:
   - set size ≥ 4: the answer plus 3 distractors from the set (existing
     2×2 layout, answer position rotated as today);

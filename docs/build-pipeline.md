@@ -11,7 +11,7 @@ post-link header step patches, and what the final ROM map looks like.
    automatically. (The platform flag selects sm83/GB; verified that the
    older `-Wa-l -Wl-m -Wl-j` extra only emitted a `.noi` symbol file and
    did not change the ROM bytes.)
-2. `.venv/bin/python tools/fix_header.py build/morseboy1.gb morseboy1`
+2. `uv run python tools/fix_header.py build/morseboy1.gb morseboy1`
    — post-link header completion (this machine has no rgbfix; GBDK leaves
    part of the header to the user). Patches in place, size-preserving:
      - verifies/patches the 48-byte Nintendo logo at `0x104..0x133`

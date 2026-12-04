@@ -3,7 +3,7 @@
 test_sound.py — verify the Morse keyer tone headlessly with PyBoy.
 
 Usage:
-  .venv/bin/python tools/test_sound.py [rom.gb]
+  uv run python tools/test_sound.py [rom.gb]
 
 Boots the ROM, then:
   1. asserts the audio buffer is silent with no key held,

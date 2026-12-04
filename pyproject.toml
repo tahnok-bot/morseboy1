@@ -1,0 +1,10 @@
+[project]
+name = "morseboy1-tools"
+version = "0.1.0"
+description = "Python tooling for morseboy1 (PyBoy pixel/sound checks, ROM header fixing)"
+requires-python = ">=3.11"
+dependencies = [
+    "pyboy>=2.9",
+    "pillow>=10",
+    "numpy>=1.26",
+]

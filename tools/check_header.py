@@ -9,7 +9,7 @@ Checks (matching rgbfix / rgbds semantics):
   * 16-bit global checksum at 0x14E..0x14F (little-endian)
 
 Usage:
-  .venv/bin/python tools/check_header.py [rom.gb]
+  uv run python tools/check_header.py [rom.gb]
 """
 
 import sys

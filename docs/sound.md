@@ -23,7 +23,7 @@ registers — a ~500 Hz Morse keyer tone, sounded only while A is held
 PyBoy-based audio check (`tools/test_sound.py`):
 
 ```sh
-.venv/bin/python tools/test_sound.py   # exits 0 only if all checks pass
+uv run python tools/test_sound.py   # exits 0 only if all checks pass
 ```
 
 Checks: silent with no key held; tone present and ~500 Hz (±5%) while A is

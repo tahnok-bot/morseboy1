@@ -4,7 +4,7 @@ screenshot.py — render the ROM headlessly with PyBoy and save one PNG per
 screen, driving the real UI with joypad input.
 
 Usage:
-  .venv/bin/python tools/screenshot.py [rom.gb] [out_dir]
+  uv run python tools/screenshot.py [rom.gb] [out_dir]
 
 Defaults: build/morseboy1.gb -> screenshots/
 Outputs (names prefixed with the ROM stem, e.g. morseboy1):

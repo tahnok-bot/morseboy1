@@ -25,7 +25,9 @@ CSOURCES  := src/main.c
 # not change the ROM bytes.
 LCCFLAGS  := -msm83:gb
 
-.PHONY: all rom test check check-header check-shell check-js web screenshot clean venv
+.PHONY: all rom test check check-header check-shell check-js web screenshot clean sync
+
+UV      ?= uv
 
 all: rom
 
@@ -43,7 +45,7 @@ $(ROM): $(CSOURCES) | $(BUILD)
 	$(LCC) $(LCCFLAGS) -o $@ $(CSOURCES)
 	# GBDK's link step leaves the DMG header incomplete; patch logo, flag,
 	# title and checksums so the ROM boots on real hardware (rgbfix's job).
-	.venv/bin/python tools/fix_header.py $@ $(NAME)
+	$(UV) run python tools/fix_header.py $@ $(NAME)
 
 test: rom
 	# run the ROM for a couple of seconds; mGBA exits non-zero on invalid ROMs,
@@ -64,19 +66,19 @@ check: rom check-header check-rom check-shell check-js
 # Validate the post-link DMG header: 48-byte Nintendo logo at 0x104..0x133,
 # CGB flag 0x00 (DMG-only) at 0x143, header + global checksums.
 check-header: rom
-	.venv/bin/python tools/check_header.py $(ROM)
+	$(UV) run python tools/check_header.py $(ROM)
 
-# PyBoy venv used by tools/screenshot.py (check_header.py is stdlib-only).
-venv:
-	python3 -m venv .venv
-	.venv/bin/pip install -q pyboy pillow
+# uv-managed .venv (uv.lock) with PyBoy used by tools/screenshot.py and
+# tools/test_sound.py (fix_header.py / check_header.py are stdlib-only).
+sync:
+	@if ! command -v $(UV) >/dev/null 2>&1; then \
+		echo "uv not found — install it: https://docs.astral.sh/uv/"; exit 1; \
+	fi
+	$(UV) sync
 
 # PyBoy headless pixel capture -> build/morseboy1_frame.png
-screenshot: rom
-	@if [ ! -x .venv/bin/python ]; then \
-		echo "screenshot: .venv missing — run 'make venv' first"; exit 1; \
-	fi
-	.venv/bin/python tools/screenshot.py $(ROM)
+screenshot: rom sync
+	$(UV) run python tools/screenshot.py $(ROM)
 
 # Existing mGBA headless smoke test (timeout 2; 124 = booted & running).
 check-rom: test

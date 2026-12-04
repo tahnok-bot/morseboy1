@@ -16,7 +16,7 @@ which is not what standard tooling (rgbfix) expects. This patches:
 The file size is never changed.
 
 Usage:
-  .venv/bin/python tools/fix_header.py [rom.gb] [title]
+  uv run python tools/fix_header.py [rom.gb] [title]
 """
 
 import sys

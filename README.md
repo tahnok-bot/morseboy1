@@ -31,7 +31,7 @@ Prereqs (all installed on this machine):
 - `make`
 - `node` (v18+), for the web emulator
 - `tools/mgba-headless` (prebuilt mGBA headless binary, already in `tools/`)
-- Python 3 venv for pixel checks: `make venv` (installs PyBoy + Pillow)
+- Python 3 via `uv` for pixel checks: `make sync` (installs PyBoy + Pillow, lockfile in `uv.lock`)
 
 ```sh
 make            # build -> build/morseboy1.gb

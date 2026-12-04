@@ -5,8 +5,8 @@
 `screenshots/`:
 
 ```sh
-make venv                        # one-time: PyBoy + Pillow in .venv/
-.venv/bin/python tools/screenshot.py        # build/morseboy1.gb -> screenshots/morseboy1_*.png
+make sync                        # one-time: PyBoy + Pillow via uv (uv.lock)
+uv run python tools/screenshot.py           # build/morseboy1.gb -> screenshots/morseboy1_*.png
 ```
 
 | File | Shows |

@@ -8,10 +8,12 @@
 
 import { createServer } from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
-import { join, extname, normalize } from 'node:path';
+import { join, extname, normalize, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = fileURLToPath(new URL('..', import.meta.url));
+// resolve() strips the trailing slash fileURLToPath keeps, so the
+// startsWith(root + '/') confinement checks below work.
+const root = resolve(fileURLToPath(new URL('..', import.meta.url)));
 const port = Number(process.argv[2] ?? 8080);
 
 const MIME = {
@@ -56,6 +58,18 @@ const server = createServer(async (req, res) => {
 
   try {
     const abs = normalize(join(root, file));
+    // Confinement: the /build/ passthrough must not be steerable out of
+    // build/ (or out of the repo at all) via encoded ".." segments —
+    // normalize(join(...)) resolves them, so check the result instead.
+    const buildRoot = join(root, 'build');
+    const confined = file.startsWith('build/')
+      ? abs.startsWith(buildRoot + '/')
+      : abs.startsWith(root + '/');
+    if (!confined) {
+      res.writeHead(404, { 'Content-Type': 'text/plain' });
+      res.end('not found');
+      return;
+    }
     const buf = await readFile(abs);
     res.writeHead(200, {
       'Content-Type': MIME[extname(abs)] ?? 'application/octet-stream',

@@ -7,6 +7,10 @@
 #   make web    run the mGBA WASM web emulator (serves build/ + web/)
 #   make clean  remove build artifacts
 #
+# The splash screen's pixel art (assets/splash_radio.png, drawn by
+# tools/make_splash_art.py) is converted to C by GBDK's png2asset at
+# build time (build/splash_radio.c) and linked into the ROM.
+#
 # GBDK is installed at ~/gbdk-2020 by default; override with GBDK_ROOT=...
 
 NAME      := morseboy1
@@ -16,6 +20,7 @@ TOOLS     := tools
 
 GBDK_ROOT ?= $(HOME)/gbdk-2020
 LCC       := $(GBDK_ROOT)/bin/lcc
+PNG2ASSET := $(GBDK_ROOT)/bin/png2asset
 MGBA      := $(TOOLS)/mgba-headless
 
 CSOURCES  := src/main.c
@@ -36,13 +41,29 @@ rom: $(ROM)
 $(BUILD):
 	mkdir -p $(BUILD)
 
-$(ROM): $(CSOURCES) | $(BUILD)
+# Splash-screen radio art, two stages:
+#   tools/make_splash_art.py  ->  assets/splash_radio.png  (committed)
+#   png2asset                 ->  build/splash_radio.c     (tiles + tile map)
+# The PNG is committed so the ROM builds without Python; the rule below
+# refreshes it when the generator changes. png2asset flags:
+# -keep_palette_order keeps the PNG palette order (white/lite/dark/black),
+# so the pixel ids match the ROM's BGP indices 0-3; -keep_duplicate_tiles
+# keeps the map a plain row-major index sequence; -no_palettes skips the
+# CGB palette export (DMG palettes are fixed in hardware).
+assets/splash_radio.png: tools/make_splash_art.py
+	$(UV) run python tools/make_splash_art.py
+
+$(BUILD)/splash_radio.c: assets/splash_radio.png | $(BUILD)
+	$(PNG2ASSET) $< -map -bpp 2 -keep_palette_order -keep_duplicate_tiles \
+		-no_palettes -o $@
+
+$(ROM): $(CSOURCES) $(BUILD)/splash_radio.c | $(BUILD)
 	@if [ ! -x "$(LCC)" ]; then \
 		echo "GBDK not found: $(LCC)"; \
 		echo "  install GBDK-2020 to $(GBDK_ROOT) or pass GBDK_ROOT=/path/to/gbdk-2020"; \
 		exit 1; \
 	fi
-	$(LCC) $(LCCFLAGS) -o $@ $(CSOURCES)
+	$(LCC) $(LCCFLAGS) -o $@ $(CSOURCES) $(BUILD)/splash_radio.c
 	# GBDK's link step leaves the DMG header incomplete; patch logo, flag,
 	# title and checksums so the ROM boots on real hardware (rgbfix's job).
 	$(UV) run python tools/fix_header.py $@ $(NAME)

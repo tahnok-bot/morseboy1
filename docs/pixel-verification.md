@@ -11,7 +11,7 @@ uv run python tools/screenshot.py           # build/morseboy1.gb -> screenshots/
 
 | File | Shows |
 | --- | --- |
-| `morseboy1_welcome.png` | SOS launch screen: `s   o   s` at row 5 (columns 5, 9, 13) with `... --- ...` at row 6 |
+| `morseboy1_welcome.png` | splash launch screen: the pixel-art radio (10x7 tiles at tile base 0x66, tile map at (5,2); art from `assets/splash_radio.png`) with `morseboy1` at row 10 and `press start` at row 12 |
 | `morseboy1_menu.png` | main menu (`ref` / `quiz` / `level`), selection on `ref` |
 | `morseboy1_quiz_l1.png` | level-1 quiz: `lv 1  score 0/0`, `new KM`, the K/M options in one centered row |
 | `morseboy1_quiz_correct.png` | right answer: inverted `CORRECT` box |
@@ -37,7 +37,9 @@ The palette maps DMG shades in hardware order — index 0 (the lightest,
 `DMG_WHITE`) to `0xFFFFFF` and index 3 (the darkest, `DMG_BLACK`) to
 `0x000000` — so the PNG matches what real hardware shows: dark glyphs on a
 bright background. (Source of the mapping:
-`BGP_REG = DMG_PALETTE(WHITE, WHITE, DARK_GRAY, BLACK)` in `src/main.c`.)
+`BGP_REG = DMG_PALETTE(WHITE, LITE_GRAY, DARK_GRAY, BLACK)` in
+`src/main.c`; the splash art is the first screen to use the two middle
+shades — its PNG palette order matches the BGP index order.)
 
 ## Tile format (verified: DMG is 16 bytes per tile)
 

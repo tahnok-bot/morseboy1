@@ -1,12 +1,15 @@
 /* morseboy1 — minimal Game Boy (DMG) demo built with GBDK-2020.
  *
- * Four screens:
+ * Five screens:
  *
- *   SOS welcome screen (SCREEN_SOS): shows the letters "s o s" with
- *   their Morse code (... --- ...) beneath each, using the built-in
- *   8x8 console font. It is the launch screen (old-game style): shown
- *   once at boot, press start to enter the menu. There is no back
- *   navigation from the menu to this screen.
+ *   Splash screen (SCREEN_SPLASH): a pixel-art vintage radio (10x7
+ *   tiles of generated art, see the splash-art block below) with the
+ *   title "morseboy1" beneath it and a blinking "press start" prompt.
+ *   It is the launch screen (old-game style): shown once at boot,
+ *   press start to enter the menu. There is no back navigation from
+ *   the menu to this screen. The radio's dial carries the namesake:
+ *   the SOS pattern drawn as dots-and-dashes, with frequency ticks
+ *   and a tuning needle above them.
  *
  *   Menu (SCREEN_MENU): a three-item list — "ref", "quiz", "level" —
  *   navigable with up/down, the current selection marked with a ">"
@@ -70,6 +73,25 @@
 #include <stdio.h>
 #include <string.h>
 
+/* --- Splash screen art ----------------------------------------------------
+ *
+ * The radio is generated pixel art, not hand-placed tiles: tools/
+ * make_splash_art.py draws assets/splash_radio.png (80x56, four DMG
+ * shades) and the Makefile runs png2asset on it (build/splash_radio.c),
+ * exporting the tile data and the 10x7 tile map. draw_splash() blits
+ * the 70 tiles to base 0x66 — the same 0x40-tile region the inverted
+ * feedback font takes at the first quiz start (see the font comment
+ * below) — then writes the map on top of the console font's space
+ * tiles. The PNG palette order (white, light gray, dark gray, black)
+ * is the DMG BGP index order (see the BGP_REG line in main), so the
+ * art needs no palette code. Regenerate the art with:
+ *   uv run python tools/make_splash_art.py
+ */
+#define SPLASH_TILE_BASE 0x66
+#define SPLASH_TILES     70  /* 10x7 tiles, 16 bytes each */
+extern const uint8_t splash_radio_tiles[SPLASH_TILES * 16];
+extern const unsigned char splash_radio_map[SPLASH_TILES];
+
 /* --- International Morse code for A..Z (index 0 = 'A', 25 = 'Z') ------- */
 static const char *const MORSE[26] = {
     ".-",   /* A */
@@ -104,7 +126,7 @@ static const char *const MORSE[26] = {
  *
  * All screens use the 20x18 character grid of the DMG console.
  */
-#define SCREEN_SOS    0
+#define SCREEN_SPLASH 0
 #define SCREEN_MENU   1
 #define SCREEN_REF    2
 #define SCREEN_QUIZ   3
@@ -118,17 +140,16 @@ static const char *const MENU_LABELS[MENU_ITEMS] = {
     "level" /* -> level screen */
 };
 
-static void draw_sos(void) {
+/* Splash screen: the radio art at tile-map (5,2)-(14,8), the title on
+ * row 10 (centered on the radio's width), the prompt on row 12. The
+ * prompt is redrawn in place by the main loop's blink (see below). */
+static void draw_splash(void) {
     cls();
-    gotoxy(5, 5);
-    printf("s   o   s");
-    gotoxy(4, 6);
-    printf("... --- ...");
-    gotoxy(5, 8);
+    set_bkg_data(SPLASH_TILE_BASE, SPLASH_TILES, splash_radio_tiles);
+    set_bkg_based_tiles(5, 2, 10, 7, splash_radio_map, SPLASH_TILE_BASE);
+    gotoxy(5, 10);
     printf("morseboy1");
-    // "press start" is 11 chars: (20 - 11) / 2 = 4 centers it horizontally;
-    // row 11 leaves two blank rows of space below "morseboy1" (row 8).
-    gotoxy(4, 11);
+    gotoxy(4, 12);
     printf("press start");
 }
 
@@ -372,18 +393,24 @@ static const uint8_t QUIZ_ROW[4] = {6, 6, 11, 11};
 /* Inverted (white-on-black) feedback box.
  *
  * GBDK's font system (gbdk/font.h) loads a recoloured copy of the
- * console font instead of building the tiles by hand:
+ * console font instead of building the tiles by hand. The plain console
+ * font is loaded at boot; the inverted copy is loaded on the first quiz
+ * start (quiz_start), because its slot is occupied by the splash radio
+ * art until then:
  *
  *   font_init();
  *   font_color(DMG_BLACK, DMG_WHITE);   // foreground dark, background light
  *   console_font = font_load(font_ibm); // base tile 0x00: the plain font
+ *   // ... boot: draw_splash() blits the radio art to base tile 0x66 ...
  *   font_color(DMG_WHITE, DMG_BLACK);   // foreground light, background dark
  *   inv_font = font_load(font_ibm);     // base tile 0x66: white on black
  *   font_set(console_font);             // normal text uses the plain font
  *
  * The first font_load after font_init() lands at base tile 0x00 (the same
  * slot the console font already occupies, so normal text is unchanged);
- * the second lands at 0x66-0xC5. With font_color(white, black) the
+ * the second lands at 0x66-0xCB, replacing the splash radio's 70 tiles
+ * (0x66-0xA5) — the splash is gone by the first quiz, so that is fine.
+ * With font_color(white, black) the
  * recoloured font's glyphs are palette index 0 (lightest) on a field of
  * index 3 (darkest) — a bit-wise invert of the plain font — and its space
  * glyph is a solid black tile. Both loads take the GBDK-2020 102-tile IBM
@@ -570,6 +597,22 @@ static void quiz_new_question(void) {
 }
 
 static void quiz_start(uint8_t level) {
+    /* The inverted feedback font (white on black) is loaded here on
+     * first use, not at boot: it lands at base tile 0x66 — the slot of
+     * the second font_load — which is exactly where the splash radio's
+     * tiles sit, so the radio art is replaced by the font the first
+     * time a quiz opens. A second load would advance the base to 0xCC,
+     * so this must run at most once. font_load() selects the font it
+     * loads, so restore the console font afterwards. The LCD is off
+     * while the 102 tiles are written, so no half-updated pattern.
+     * INV_FONT_BASE in tools/screenshot.py must track this base. */
+    if (inv_font == 0) {
+        DISPLAY_OFF;
+        font_color(DMG_WHITE, DMG_BLACK);
+        inv_font = font_load(font_ibm);
+        font_set(console_font);
+        DISPLAY_ON;
+    }
     quiz_level = level;
     quiz_total = 0;
     quiz_correct = 0;
@@ -635,9 +678,11 @@ static void draw_level(void) {
 }
 
 void main(void) {
-    // Classic DMG green: the console font's glyph pixels use palette
-    // index 3, so they render in the darkest shade.
-    BGP_REG = DMG_PALETTE(DMG_WHITE, DMG_WHITE, DMG_DARK_GRAY, DMG_BLACK);
+    // Four-shade DMG palette: the splash radio art uses light gray
+    // (index 1) and dark gray (index 2). The console font's glyphs use
+    // only indices 0 and 3, so every text screen renders exactly as it
+    // did under the old two-color palette (index 1 was white then).
+    BGP_REG = DMG_PALETTE(DMG_WHITE, DMG_LITE_GRAY, DMG_DARK_GRAY, DMG_BLACK);
 
     // Turn the LCD off so VRAM writes are deterministic. The boot ROM
     // leaves its logo on screen: scroll registers are mid-animation and
@@ -646,21 +691,22 @@ void main(void) {
     SCX_REG = 0;
     SCY_REG = 0;
 
-    // Load the two fonts (see the feedback-box comment above): the plain
-    // console font at base tile 0x00 and a recoloured white-on-black copy
-    // at 0x66. The plain font is selected for all normal text.
+    // Load the console font at base tile 0x00 (see the feedback-box
+    // comment above for the inverted font). Only the console font is
+    // loaded at boot: the second font_load would land at base tile 0x66,
+    // exactly where draw_splash() blits the radio art, so the inverted
+    // font is deferred to the first quiz start (quiz_start).
     font_init();
     font_color(DMG_BLACK, DMG_WHITE);
     console_font = font_load(font_ibm);
-    font_color(DMG_WHITE, DMG_BLACK);
-    inv_font = font_load(font_ibm);
-    font_set(console_font);
 
-    draw_sos();
+    draw_splash();
 
     DISPLAY_ON;
 
-    uint8_t screen = SCREEN_SOS;
+    uint8_t screen = SCREEN_SPLASH;
+    uint8_t splash_blink = 0;  /* frame counter for the splash prompt blink */
+    uint8_t splash_prompt = 1; /* "press start" text currently on screen */
     uint8_t menu_sel = 0;      /* menu selection: index into MENU_LABELS */
     uint8_t letter = 0;        /* A..Z index on the reference screen */
     uint8_t tone_playing = 0;
@@ -695,12 +741,25 @@ void main(void) {
             }
         }
 
-        /* Start: open the menu from the SOS screen. Press edge only,
+        /* Splash screen: blink the "press start" prompt every 30 frames
+         * (0.5 s on, 0.5 s off); 11 spaces clear the line. The splash is
+         * one-way (Start leaves it, nothing returns to it), so no other
+         * state lives here. */
+        if (screen == SCREEN_SPLASH) {
+            if (++splash_blink == 30) {
+                splash_blink = 0;
+                splash_prompt = !splash_prompt;
+                gotoxy(4, 12);
+                printf("%s", splash_prompt ? "press start" : "           ");
+            }
+        }
+
+        /* Start: open the menu from the splash screen. Press edge only,
          * debounced by the release window: holding Start (including the
          * hardware auto-repeat) fires exactly once. */
         if (j & J_START) {
             if ((pressed & J_START) && start_quiet >= KEY_DEBOUNCE) {
-                if (screen == SCREEN_SOS) {
+                if (screen == SCREEN_SPLASH) {
                     screen = SCREEN_MENU;
                     draw_menu(menu_sel);
                 } else if (screen == SCREEN_REF) {
@@ -727,7 +786,7 @@ void main(void) {
             }
         }
 
-        /* B: back from a mode to the menu. The SOS screen is the
+        /* B: back from a mode to the menu. The splash screen is the
          * welcome/launch screen, so B does nothing on the menu.
          * Debounced like Start. */
         if (j & J_B) {

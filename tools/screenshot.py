@@ -8,7 +8,8 @@ Usage:
 
 Defaults: build/morseboy1.gb -> screenshots/
 Outputs (names prefixed with the ROM stem, e.g. morseboy1):
-  _welcome.png       SOS launch screen, as drawn by the ROM at start
+  _welcome.png       splash launch screen (pixel-art radio + title), as
+                     drawn by the ROM at start
   _menu.png          main menu (Start from welcome), items ref/quiz/level
   _quiz_l1.png       Koch quiz, level 1: "lv 1", "new KM", two options
   _quiz_l2.png       Koch quiz, level 2: three options in one row
@@ -34,9 +35,10 @@ so the specific letters are deterministic run to run.
 
 Timing notes:
   - PyBoy 2.x runs its built-in boot ROM first (~80 frames, a "PyBoy"
-    logo); the cartridge starts when it ends and draws the SOS screen.
-    The welcome screen is therefore detected via the tile map (the SOS
-    text at rows 5-6) rather than a fixed frame count.
+    logo); the cartridge starts when it ends and draws the splash
+    screen. The welcome screen is therefore detected via the tile map
+    (the radio art's first tile id and the title's first glyph; see
+    welcome_drawn()) rather than a fixed frame count.
   - A/Start/B action presses are debounced in the ROM (KEY_DEBOUNCE in
     src/main.c: the button must read as released for 12 frames before a
     press edge is accepted), so every tap below waits that window out
@@ -64,10 +66,14 @@ KEY_DEBOUNCE = 12
 FEEDBACK_FRAMES = 150  # quiz feedback box, QUIZ_FEEDBACK_FRAMES
 PLAYBACK_FRAMES = 100  # safe upper bound for play_morse() (worst case 84)
 
-# SOS welcome screen text: "s   o   s" (row 5) and "... --- ..." (row 6)
-# in the 20x18 tile map — see draw_sos() in src/main.c.
-SOS_TILEMAP_START = 0x9800 + 5 * 32
-SOS_TILEMAP_END = 0x9800 + 7 * 32
+# Splash screen, as drawn by the ROM at start (draw_splash() in
+# src/main.c; must stay in sync). The radio art (10x7 tiles) is blitted
+# to tile base 0x66 and its tile map written at tile-map (5,2); the
+# title "morseboy1" sits on row 10, its first glyph 'm' being tile
+# 0x4D in the console font (base 0x00: 'm' - 0x20).
+SPLASH_TILEMAP = 0x9800
+SPLASH_TILE_BASE = 0x66
+SPLASH_TITLE_TILE = 0x4D  # 'm' in the console font
 
 # Upper bound for boot-rom wait, so a ROM change cannot hang the script.
 BOOT_WAIT_LIMIT = 300
@@ -78,8 +84,9 @@ BOOT_WAIT_LIMIT = 300
 PALETTE = (0xFFFFFF, 0x999999, 0x333333, 0x000000)
 
 # Base tile of the recoloured white-on-black feedback font: the 2nd
-# font_load(font_ibm) in main() (the 1st sits at base 0x00, and the 102-tile
-# IBM font advances the base by 0x66). Must stay in sync with src/main.c.
+# font_load(font_ibm), loaded lazily at the first quiz start (the 1st —
+# the console font — sits at base 0x00, and the 102-tile IBM font
+# advances the base by 0x66). Must stay in sync with src/main.c.
 INV_FONT_BASE = 0x66
 
 # WRAM addresses of the ROM's quiz state (lcc -debug map file; must stay in
@@ -125,8 +132,15 @@ def save(name):
 
 
 def welcome_drawn():
-    """The SOS text occupies tile-map rows 5-6 once the ROM has started."""
-    return any(mem[SOS_TILEMAP_START:SOS_TILEMAP_END])
+    """The splash is up once the ROM has blitted the radio: the tile-map
+    entry at (5,2) is the radio's first tile (0x66), the title's 'm'
+    (0x4D) sits at (5,10), and the radio's knob tile (VRAM tile 0x67) is
+    non-blank. None of these byte values can be left behind by the boot
+    ROM's logo animation."""
+    tm = SPLASH_TILEMAP
+    return (mem[tm + 2 * 32 + 5] == SPLASH_TILE_BASE
+            and mem[tm + 10 * 32 + 5] == SPLASH_TITLE_TILE
+            and any(mem[0x67 * 16:0x68 * 16]))
 
 
 def decode_feedback():
@@ -222,7 +236,7 @@ def main():
         if welcome_drawn():
             break
     else:
-        print(f"SOS screen not drawn within {BOOT_WAIT_LIMIT} frames", file=sys.stderr)
+        print(f"splash screen not drawn within {BOOT_WAIT_LIMIT} frames", file=sys.stderr)
         sys.exit(1)
     tick(1)
     save("welcome")

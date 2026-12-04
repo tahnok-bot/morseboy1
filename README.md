@@ -6,8 +6,11 @@ smoke-tested with [mGBA headless](https://mgba.io/) natively and in the
 browser via [mGBA WASM](https://github.com/thenick775/mgba/tree/feature/wasm).
 
 The ROM targets DMG only (CGB flag `$00` in the header, no CGB/palette code).
-The start screen shows `s o s` with the Morse code `... --- ...` beneath it,
-drawn with GBDK's built-in 8x8 console font. Holding the A button sounds a
+The start screen is a pixel-art vintage radio — the program's namesake, with
+the SOS pattern drawn as dots-and-dashes on its frequency dial — above the
+`morseboy1` title and a blinking `press start` prompt. The art is generated
+by `tools/make_splash_art.py` (→ `assets/splash_radio.png`) and converted to
+tiles by GBDK's `png2asset` at build time. Holding the A button sounds a
 ~500 Hz square-wave Morse keyer tone on every screen except the quiz (there
 A answers questions); the tone lasts exactly as long as A is held
 (see [Sound](docs/sound.md)).
@@ -49,7 +52,7 @@ Keys: `Z`/`X` = B/A, `Enter` = Start, `Shift` = Select, arrows = d-pad, `P` = pa
 
 | Screen | Shows | Keys |
 | --- | --- | --- |
-| Start | `s o s` with `... --- ...` | `Start` → menu |
+| Start | pixel-art radio (SOS as dots-and-dashes on its dial) with `morseboy1` below and a blinking `press start` | `Start` → menu |
 | Menu | list of `ref` / `quiz` / `level`; `>` marks the selection (starts on `ref`) | `Up`/`Down` move, `A` opens the selected mode, `B` does nothing (the welcome screen is one-way) |
 | Reference | one letter A..Z with its Morse code, `n/26` counter | `Left`/`Right` cycle (hold to repeat), `B` → menu |
 | Quiz | `lv N  score C/T` (correct/seen, all levels), `new X` (the level's newest letter), a 2x2 grid of four letters for set ≥ 4, one centered row for set 2–3, `>` marks the selection | on entry and after each answer a random letter's Morse code is played; `Left`/`Right`/`Up`/`Down` move the selection, `A` answers, `Start` replays the current letter, `B` → menu |

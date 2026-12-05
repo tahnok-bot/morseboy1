@@ -1,4 +1,31 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <rect width="64" height="64" rx="14" fill="#0284c7"/>
-  <text x="32" y="32" dy="0.35em" text-anchor="middle" font-family="ui-sans-serif, system-ui, -apple-system, sans-serif" font-size="32" font-weight="600" fill="#ffffff">M</text>
+  <rect width="64" height="64" rx="14" fill="#1e232b"/>
+  <!-- body -->
+  <rect x="14" y="4" width="36" height="56" rx="5" fill="#b9bec8" stroke="#8f95a3" stroke-width="1"/>
+  <!-- screen bezel -->
+  <rect x="19" y="8" width="26" height="17" rx="4" fill="#454c58"/>
+  <!-- LCD -->
+  <rect x="24" y="12" width="16" height="9" rx="1" fill="#9bbc0f"/>
+  <!-- morse dot + dash -->
+  <rect x="27" y="16.8" width="2.2" height="1.6" rx="0.4" fill="#306230"/>
+  <rect x="30.6" y="16.8" width="4" height="1.6" rx="0.4" fill="#306230"/>
+  <!-- power LED -->
+  <circle cx="20.5" cy="28.5" r="1.2" fill="#e5484d"/>
+  <!-- d-pad -->
+  <rect x="17.5" y="35.5" width="14" height="6" rx="1.2" fill="#2e343e"/>
+  <rect x="21.5" y="30" width="6" height="17" rx="1.2" fill="#2e343e"/>
+  <!-- B / A -->
+  <circle cx="37" cy="42.5" r="3.5" fill="#a53030"/>
+  <circle cx="43" cy="36.5" r="3.5" fill="#a53030"/>
+  <text x="43" y="31.8" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="4" font-style="italic" fill="#565c66">A</text>
+  <text x="36.5" y="38.8" text-anchor="middle" font-family="ui-sans-serif, system-ui, sans-serif" font-size="4" font-style="italic" fill="#565c66">B</text>
+  <!-- select / start -->
+  <rect x="19" y="48.9" width="9" height="3.2" rx="1.6" fill="#5a616c" transform="rotate(-25 23.5 50.5)"/>
+  <rect x="34.3" y="48.9" width="9" height="3.2" rx="1.6" fill="#5a616c" transform="rotate(-25 38.8 50.5)"/>
+  <!-- speaker -->
+  <g stroke="#3a4048" stroke-width="1.5" stroke-linecap="round">
+    <line x1="41.5" y1="53.2" x2="45.9" y2="55.18"/>
+    <line x1="40.9" y1="55.1" x2="45.3" y2="57.08"/>
+    <line x1="40.3" y1="57.0" x2="44.7" y2="58.98"/>
+  </g>
 </svg>

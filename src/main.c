@@ -76,17 +76,9 @@
 
 /* --- Splash screen art ----------------------------------------------------
  *
- * The radio is generated pixel art, not hand-placed tiles: tools/
- * make_splash_art.py draws assets/splash_radio.png (80x56, four DMG
- * shades) and the Makefile runs png2asset on it (build/splash_radio.c),
- * exporting the tile data and the 10x7 tile map. draw_splash() blits
- * the 70 tiles to base 0x66 — the same 0x40-tile region the inverted
- * feedback font takes at the first quiz start (see the font comment
- * below) — then writes the map on top of the console font's space
- * tiles. The PNG palette order (white, light gray, dark gray, black)
- * is the DMG BGP index order (see the BGP_REG line in main), so the
- * art needs no palette code. Regenerate the art with:
- *   uv run python tools/make_splash_art.py
+ * Generated radio art: tools/make_splash_art.py -> assets/splash_radio.png
+ * -> png2asset -> build/splash_radio.c (tiles + 10x7 tile map). The PNG
+ * palette order is the DMG BGP index order, so no palette code is needed.
  */
 #define SPLASH_TILE_BASE 0x66
 #define SPLASH_TILES     70  /* 10x7 tiles, 16 bytes each */

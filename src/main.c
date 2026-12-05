@@ -307,18 +307,9 @@ static void play_morse(const char *code) {
 #define QUIZ_PROMOTE    9  /* right answers in a full window to promote */
 #define QUIZ_MAX_LEVEL  25 /* the level holding all 26 letters */
 
-/* Random numbers: GBDK's built-in linear congruential generator
- * (<rand.h>). X(n+1) = 17*X(n) + 0x5C93 (mod 2^16), full 2^16 period
- * for every seed. rand() returns the HIGH byte of the new state — in an
- * LCG the low bit has period 2 (it simply alternates) and each further
- * low bit period 2^(n+1), so low-byte % 2 / % 4 results would be
- * strongly correlated between consecutive draws (that made the level-1
- * quiz play K every time with a low-byte draw). The high byte has no
- * short pattern: over a full cycle, % 2 / % 4 / % 26 counts are within
- * ~1% of uniform and the longest consecutive-equal run is 4-10. The
- * seed is set with initrand() from the timer counter (TIMA_REG ticks
- * ~4300 times/s) mixed with the frame divider, so each boot and each
- * re-entry to the quiz get a fresh sequence. */
+/* First of the two DIV_REG samples <rand.h> recommends for seeding: read
+ * when Start opens the menu, mixed with a second sample in quiz_start(). */
+static uint8_t rand_seed_hi = 0;
 
 static uint8_t quiz_level = 1;  /* Koch level 1..25 (set by quiz_start) */
 static uint8_t quiz_qsize = 2;  /* set size of the current question (the
@@ -573,7 +564,7 @@ static void quiz_start(uint8_t level) {
      * (the menu/level-screen handler and the quiz handler run in the
      * same loop iteration, so the press edge is still live there). */
     quiz_fresh = 1;
-    initrand((uint16_t)((TIMA_REG ^ (DIV_REG << 3)) | 1u));
+    initrand((uint16_t)(((uint16_t)rand_seed_hi << 8) | DIV_REG));
     quiz_new_question();
 }
 
@@ -690,6 +681,7 @@ void main(void) {
         if (j & J_START) {
             if ((pressed & J_START) && start_quiet >= KEY_DEBOUNCE) {
                 if (screen == SCREEN_SOS) {
+                    rand_seed_hi = DIV_REG; /* first RNG seed sample */
                     screen = SCREEN_MENU;
                     draw_menu(menu_sel);
                 } else if (screen == SCREEN_REF) {

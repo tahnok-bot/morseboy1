@@ -133,14 +133,12 @@ def save(name):
 
 def welcome_drawn():
     """The splash is up once the ROM has blitted the radio: the tile-map
-    entry at (5,2) is the radio's first tile (0x66), the title's 'm'
-    (0x4D) sits at (5,10), and the radio's knob tile (VRAM tile 0x67) is
-    non-blank. None of these byte values can be left behind by the boot
-    ROM's logo animation."""
+    entry at (5,2) is the radio's first tile (0x66) and the title's 'm'
+    (0x4D) sits at (5,10). Neither byte value can be left behind by the
+    boot ROM's logo animation."""
     tm = SPLASH_TILEMAP
     return (mem[tm + 2 * 32 + 5] == SPLASH_TILE_BASE
-            and mem[tm + 10 * 32 + 5] == SPLASH_TITLE_TILE
-            and any(mem[0x67 * 16:0x68 * 16]))
+            and mem[tm + 10 * 32 + 5] == SPLASH_TITLE_TILE)
 
 
 def decode_feedback():

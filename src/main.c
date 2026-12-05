@@ -77,7 +77,8 @@
 /* --- Splash screen art ----------------------------------------------------
  *
  * Generated radio art: tools/make_splash_art.py -> assets/splash_radio.png
- * -> png2asset -> build/splash_radio.c (tiles + 10x7 tile map). The PNG
+ * -> png2asset -> src/splash_radio.c (tiles + 10x7 tile map, committed;
+ * regenerate with `make tiles`). The PNG
  * palette order is the DMG BGP index order, so no palette code is needed.
  */
 #define SPLASH_TILE_BASE 0x66

@@ -5,8 +5,9 @@ make_splash_art.py — source of truth for the splash screen's pixel art.
 Draws the 80x56 four-shade radio (a vintage tabletop CW receiver: knobs,
 antenna, frequency dial with tick marks, the SOS pattern as dots-and-dashes,
 a speaker grille, brand strip, feet and a ground shadow) and writes
-assets/splash_radio.png. The Makefile then runs GBDK's png2asset on that
-PNG to build/splash_radio.c (tiles + tile map); the ROM blits it with
+assets/splash_radio.png. `make tiles` then runs GBDK's png2asset on that
+PNG to regenerate src/splash_radio.c (tiles + tile map, committed);
+the ROM blits it with
 set_bkg_data() + set_bkg_based_tiles() (see src/main.c).
 
 Shade ids follow the DMG hardware order, matching the ROM's BGP

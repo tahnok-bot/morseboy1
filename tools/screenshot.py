@@ -84,11 +84,11 @@ INV_FONT_BASE = 0x66
 
 # WRAM addresses of the ROM's quiz state (lcc -debug map file; must stay in
 # sync with src/main.c). quiz_state: 0 = waiting for a pick, 1 = feedback.
-ADDR_QUIZ_LEVEL = 0xC0F3
-ADDR_QUIZ_ANSWER = 0xC0F7
+ADDR_QUIZ_LEVEL = 0xC0F4
+ADDR_QUIZ_ANSWER = 0xC0F8
 ADDR_QUIZ_OPTS = 0xC0B1
-ADDR_QUIZ_STATE = 0xC0FA
-ADDR_START_LEVEL = 0xC0FF
+ADDR_QUIZ_STATE = 0xC0FB
+ADDR_START_LEVEL = 0xC100
 
 pb = pyboy.PyBoy(
     str(ROM_PATH),

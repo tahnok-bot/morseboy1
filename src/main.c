@@ -69,6 +69,7 @@
 #include <gbdk/font.h>
 #include <stdio.h>
 #include <string.h>
+#include <rand.h>
 
 /* --- International Morse code for A..Z (index 0 = 'A', 25 = 'Z') ------- */
 static const char *const MORSE[26] = {
@@ -306,30 +307,9 @@ static void play_morse(const char *code) {
 #define QUIZ_PROMOTE    9  /* right answers in a full window to promote */
 #define QUIZ_MAX_LEVEL  25 /* the level holding all 26 letters */
 
-/* 16-bit LCG (Numerical Recipes constants): full 2^16 period for every
- * state. It returns the HIGH byte, not the low one: in an LCG the low
- * bit has period 2 (it simply alternates), and each further low bit
- * period 2^(n+1), so low-byte % 2 / % 4 results are strongly correlated
- * between consecutive calls. That made the level-1 quiz — one answer
- * draw plus one distractor draw per question, both % 2 — play K every
- * time. The high bits carry the full 2^16 cycle (% 2 / % 4 / % 26
- * counts within ~10% of uniform over a full cycle) and consecutive
- * draws show no short repeating pattern. The multiply is done in the
- * 32-bit unsigned promotion and truncated by the cast — unsigned
- * overflow is defined, so this is the exact LCG mod 2^16. rnd_state is
- * seeded from the timer counter (TIMA_REG ticks ~4300 times/s) mixed
- * with the frame divider, so each boot and each re-entry to the quiz
- * get a fresh sequence. */
-static uint16_t rnd_state = 1;
-
-static void rand_seed(void) {
-    rnd_state = (uint16_t)((TIMA_REG ^ (DIV_REG << 3)) | 1u);
-}
-
-static uint8_t rand_u8(void) {
-    rnd_state = (uint16_t)((rnd_state * 1664525u + 1013904223u) & 0xFFFFu);
-    return (uint8_t)(rnd_state >> 8);
-}
+/* First of the two DIV_REG samples <rand.h> recommends for seeding: read
+ * when Start opens the menu, mixed with a second sample in quiz_start(). */
+static uint8_t rand_seed_hi = 0;
 
 static uint8_t quiz_level = 1;  /* Koch level 1..25 (set by quiz_start) */
 static uint8_t quiz_qsize = 2;  /* set size of the current question (the
@@ -541,14 +521,14 @@ static void quiz_new_question(void) {
     uint8_t j, n;
     for (i = 0; i < 26; i++) used[i] = 0;
     /* Answer: uniform from the current level's set. */
-    quiz_answer = KOCH[rand_u8() % size];
+    quiz_answer = KOCH[rand() % size];
     used[quiz_answer] = 1;
     pool[0] = quiz_answer;
     /* The rest of the options come from the same set, so no unknown
      * letter ever appears on screen. */
     i = 1;
     while (i < size && i < 4) {
-        uint8_t d = KOCH[rand_u8() % size];
+        uint8_t d = KOCH[rand() % size];
         if (!used[d]) {
             used[d] = 1;
             pool[i] = d;
@@ -561,7 +541,7 @@ static void quiz_new_question(void) {
      * and so let the row itself reveal the answer (level 1's row read
      * "K M" or "M K": the first letter was always the played one). */
     n = (uint8_t)((size >= 4) ? 4 : size);
-    i = (uint8_t)(rand_u8() % n);
+    i = (uint8_t)(rand() % n);
     for (j = 0; j < n; j++)
         quiz_opts[j] = pool[(uint8_t)(1 + j + i) % n];
     quiz_sel = 0;
@@ -584,7 +564,7 @@ static void quiz_start(uint8_t level) {
      * (the menu/level-screen handler and the quiz handler run in the
      * same loop iteration, so the press edge is still live there). */
     quiz_fresh = 1;
-    rand_seed();
+    initrand((uint16_t)(((uint16_t)rand_seed_hi << 8) | DIV_REG));
     quiz_new_question();
 }
 
@@ -701,6 +681,7 @@ void main(void) {
         if (j & J_START) {
             if ((pressed & J_START) && start_quiet >= KEY_DEBOUNCE) {
                 if (screen == SCREEN_SOS) {
+                    rand_seed_hi = DIV_REG; /* first RNG seed sample */
                     screen = SCREEN_MENU;
                     draw_menu(menu_sel);
                 } else if (screen == SCREEN_REF) {

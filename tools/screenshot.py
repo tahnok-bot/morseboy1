@@ -30,8 +30,15 @@ when the last letter X completes the alphabet). The captures are driven
 by reading the ROM's quiz state out of WRAM (addresses from the lcc
 -debug map file, must stay in sync with src/main.c), so the script
 always picks the correct option — or a deliberate miss — instead of
-guessing. The ROM's RNG seeds from the timer, which PyBoy starts at zero,
-so the specific letters are deterministic run to run.
+guessing.
+
+The quiz questions themselves are random: the ROM seeds its RNG from the
+timer, so the posed letters shift with any change to boot timing,
+script constants or PyBoy version. To keep the captures deterministic,
+the script overwrites each question's WRAM state with fixed letters
+before capturing it (pin_question()) and lets the ROM's own d-pad
+redraw paint them — the shipped ROM stays untouched and still plays a
+different sequence on every boot.
 
 Timing notes:
   - PyBoy 2.x runs its built-in boot ROM first (~80 frames, a "PyBoy"
@@ -94,8 +101,21 @@ INV_FONT_BASE = 0x66
 ADDR_QUIZ_LEVEL = 0xC0F4
 ADDR_QUIZ_ANSWER = 0xC0F8
 ADDR_QUIZ_OPTS = 0xC0B1
+ADDR_QUIZ_SEL = 0xC0F9
 ADDR_QUIZ_STATE = 0xC0FB
 ADDR_START_LEVEL = 0xC100
+
+# Fixed letters pinned for the quiz captures, as A..Z indices in the KOCH
+# order of src/main.c: level N shows the first N+1 letters (K M R S U ...).
+# Every pin is valid for the level the script is on at its call site —
+# the answer must come from the level's set and be among the options, or
+# the ROM's judging and this script's answer logic diverge.
+PIN_LEVEL1 = (10, [10, 12])         # K among K M   (level 1)
+PIN_WRONG = (12, [12, 10])          # M among M K   (level 1, a miss)
+PIN_LEVELUP = (10, [10, 12])        # K among K M   (level 1, promotion)
+PIN_LEVEL2 = (17, [10, 12, 17])     # R among K M R (level 2)
+PIN_LEVEL4 = (17, [10, 12, 17, 18]) # R among K M R S (level 4, 2x2 grid)
+PIN_ALL26 = (0, [0, 1, 2, 3])       # A among A B C D (level 24: all but X)
 
 pb = pyboy.PyBoy(
     str(ROM_PATH),
@@ -217,6 +237,22 @@ def next_question():
     tick(FEEDBACK_FRAMES + PLAYBACK_FRAMES)
 
 
+def pin_question(answer, opts):
+    """Overwrite the current question in WRAM with fixed letters and force
+    a redraw, so the capture shows the same letters in every environment.
+    Call it while the main loop is live (state QUIZ_ANSWER, playback done)
+    and before answering, so the ROM's judging reads the pinned state."""
+    mem[ADDR_QUIZ_ANSWER] = answer
+    for i, o in enumerate(opts):
+        mem[ADDR_QUIZ_OPTS + i] = o
+    mem[ADDR_QUIZ_SEL] = 0
+    # Any d-pad move redraws the whole grid from quiz_opts/quiz_sel; right
+    # then left returns the selection to slot 0 (an XOR toggle on the 2x2
+    # grid, wrap-around on one row) and leaves the redrawn grid on screen.
+    tap("right")
+    tap("left")
+
+
 def expect(text, want, label):
     if not text.startswith(want):
         print(f"{label}: unexpected feedback {text!r} (want prefix {want!r})",
@@ -248,10 +284,11 @@ def main():
     tap("down")
     tap("a")
     tick(200)  # let question 1's letter finish playing
+    pin_question(*PIN_LEVEL1)
     save("quiz_l1")
 
-    # 4. Plain CORRECT box: answer question 1 right (the selection is moved
-    # to the answer's slot, wherever the rotation put it).
+    # 4. Plain CORRECT box: answer question 1 right (pinned to K among
+    # K M, so the grid behind the box is fixed too).
     text = answer_question(True)
     expect(text, "CORRECT", "quiz_correct")
     save("quiz_correct")
@@ -263,7 +300,9 @@ def main():
         expect(text, "CORRECT", "run-up")
         next_question()
 
-    # 6. WRONG box: a deliberate miss on question 9.
+    # 6. WRONG box: a deliberate miss on question 9 (pinned to M, so the
+    # box reads "WRONG, IT WAS M" and the grid shows M K).
+    pin_question(*PIN_WRONG)
     text = answer_question(False)
     expect(text, "WRONG, IT WAS", "quiz_wrong")
     save("quiz_wrong")
@@ -271,13 +310,15 @@ def main():
 
     # 7. LEVEL UP box: question 10 is right, the window holds 9 of 10, so the
     # promotion fires and the box reads "LEVEL UP: ADD R" (level 2 adds R).
+    pin_question(*PIN_LEVELUP)
     text = answer_question(True)
     expect(text, "LEVEL UP: ADD R", "quiz_levelup")
     save("quiz_levelup")
     next_question()
 
     # 8. Level 2 quiz: three options in one row (the new question's set is
-    # K M R).
+    # K M R); pinned to R so the row reads K M R.
+    pin_question(*PIN_LEVEL2)
     save("quiz_l2")
 
     # 9. Level screen: B to the menu (selection stays on "quiz"), down to
@@ -292,6 +333,7 @@ def main():
     tick(20)
     tap("a")
     tick(200)
+    pin_question(*PIN_LEVEL4)
     save("quiz_l4")
     next_question()
 
@@ -316,6 +358,7 @@ def main():
         text = answer_question(True)
         expect(text, "CORRECT", "all26 run-up")
         next_question()
+    pin_question(*PIN_ALL26)
     text = answer_question(True)
     expect(text, "ALL 26 LEARNED", "quiz_all26")
     save("quiz_all26")

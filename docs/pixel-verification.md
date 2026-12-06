@@ -25,11 +25,23 @@ uv run python tools/screenshot.py           # build/morseboy1.gb -> screenshots/
 
 The script drives a scripted answer sequence (all right except one, then
 right again until a promotion, navigation through the level screen, and a
-10-of-10 run at level 24 for the `ALL 26 LEARNED` box). The specific
-letters are random on real hardware (the quiz RNG seeds from the timer, as
-with the options in `morseboy1_quiz_l1.png`), but deterministic under PyBoy
-(its boot timer starts at zero), so the captured PNGs are reproducible run
-to run.
+10-of-10 run at level 24 for the `ALL 26 LEARNED` box).
+
+## Deterministic quiz letters
+
+The quiz questions are random on real hardware (the ROM seeds its RNG from
+timer samples), so the posed letters would shift whenever boot timing,
+script constants or the PyBoy version change — making the captured PNGs
+unstable. The script therefore **pins** each question before capturing it:
+`pin_question()` overwrites the quiz state in WRAM (`quiz_answer`,
+`quiz_opts`, `quiz_sel` — addresses from the `lcc -debug` map file, kept in
+sync with `src/main.c`) with fixed letters and taps right/left, whose
+redraw paints the pinned grid (level 1 shows `K M`, level 2 `K M R`,
+level 4 the `K M R S` grid; the wrong-answer box is pinned to
+`WRONG, IT WAS M`). The pins must stay valid for the level the script is
+on — the answer must come from the level's letter set and be among the
+options — or the ROM's judging diverges from the script's. The ROM itself
+is untouched and still plays a different sequence on every boot.
 
 ## Palette order
 

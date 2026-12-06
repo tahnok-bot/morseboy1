@@ -5,6 +5,7 @@
 #   make test   smoke-test in mGBA headless
 #   make check  build + header assertion + smoke test
 #   make web    run the mGBA WASM web emulator (serves build/ + web/)
+#   make tiles  regenerate src/splash_radio.c from the splash art
 #   make clean  remove build artifacts
 #
 # GBDK is installed at ~/gbdk-2020 by default; override with GBDK_ROOT=...
@@ -16,6 +17,7 @@ TOOLS     := tools
 
 GBDK_ROOT ?= $(HOME)/gbdk-2020
 LCC       := $(GBDK_ROOT)/bin/lcc
+PNG2ASSET := $(GBDK_ROOT)/bin/png2asset
 MGBA      := $(TOOLS)/mgba-headless
 
 CSOURCES  := src/main.c
@@ -25,7 +27,7 @@ CSOURCES  := src/main.c
 # not change the ROM bytes.
 LCCFLAGS  := -msm83:gb
 
-.PHONY: all rom test check check-header check-shell check-js web screenshot clean sync
+.PHONY: all rom test check check-header check-shell check-js web screenshot tiles clean sync
 
 UV      ?= uv
 
@@ -36,13 +38,22 @@ rom: $(ROM)
 $(BUILD):
 	mkdir -p $(BUILD)
 
-$(ROM): $(CSOURCES) | $(BUILD)
+assets/splash_radio.png: tools/make_splash_art.py
+	$(UV) run python tools/make_splash_art.py
+
+# The tile data (src/splash_radio.c) is committed, so normal builds do not
+# run png2asset. After editing the art, regenerate it with `make tiles`.
+tiles: | $(BUILD)
+	$(PNG2ASSET) assets/splash_radio.png -map -bpp 2 -keep_palette_order \
+		-keep_duplicate_tiles -no_palettes -o src/splash_radio.c
+
+$(ROM): $(CSOURCES) src/splash_radio.c | $(BUILD)
 	@if [ ! -x "$(LCC)" ]; then \
 		echo "GBDK not found: $(LCC)"; \
 		echo "  install GBDK-2020 to $(GBDK_ROOT) or pass GBDK_ROOT=/path/to/gbdk-2020"; \
 		exit 1; \
 	fi
-	$(LCC) $(LCCFLAGS) -o $@ $(CSOURCES)
+	$(LCC) $(LCCFLAGS) -o $@ $(CSOURCES) src/splash_radio.c
 	# GBDK's link step leaves the DMG header incomplete; patch logo, flag,
 	# title and checksums so the ROM boots on real hardware (rgbfix's job).
 	$(UV) run python tools/fix_header.py $@ $(NAME)

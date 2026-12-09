@@ -10,6 +10,14 @@ Constraints (from `agents.md` / README): DMG-only, single 32 KB bank, all
 code stays in `src/main.c`, verify with `make test` before done, pixel
 checks via PyBoy (`docs/pixel-verification.md`).
 
+Prerequisite now in tree (PR #3, `docs/morse-gen-spec.md`):
+`tools/morse_gen.py` generates frame-accurate A-button schedules at a
+known WPM using standard CW proportions (dot 1u, dash 3u, intra-letter
+gap 1u, inter-letter gap 3u, inter-word gap 7u; `dot_frames = round(72/wpm)`,
+so 12 WPM → 1u = 6 frames, matching the ROM's `TONE_UNIT`). This both
+anchors the sender's thresholds (§2) and enables headless decode tests
+(§6) — the generator spec names ROM decoding as the feature it enables.
+
 ---
 
 ## 1. Screen and navigation
@@ -34,34 +42,54 @@ checks via PyBoy (`docs/pixel-verification.md`).
 ## 2. Element input: turning A-holds into dots and dashes
 
 Timing reuses the keyer's unit: `TONE_UNIT` = 6 frames ≈ 100 ms
-(~12 WPM reference). Thresholds are expressed in units so they track the
-keyer if the speed changes.
+(~12 WPM reference, the speed `tools/morse_gen.py` defaults to).
+Thresholds are expressed in units so they track the keyer if the speed
+changes, and are chosen to sit **between the generator's CW values** so
+headless test input decodes cleanly (§6):
 
 | Constant | Value | Meaning |
 |---|---|---|
-| `SEND_DASH_MIN` | `2 * TONE_UNIT` (12 f) | hold ≥ this → dash, else dot (dot ≈ 1u, dash ≈ 3u, so 2u splits cleanly) |
-| `SEND_INTRA_GAP` | `3 * TONE_UNIT` (18 f) | release→press shorter than this continues the current letter |
-| `SEND_LETTER_GAP` | `6 * TONE_UNIT` (36 f) | release with no press by now ends the letter and forces a decode attempt |
+| `SEND_DASH_MIN` | `2 * TONE_UNIT` (12 f) | hold ≥ this → dash, else dot (generator: dot 1u, dash 3u, so 2u splits cleanly) |
+| `SEND_GLUE` | 4 frames (tune in Phase 1) | max false-release window from auto-repeat; must stay **below** 1u so generated intra-letter gaps (6 f at 12 WPM) are seen |
+| `SEND_INTRA_MAX` | `2 * TONE_UNIT` (12 f) | release→press shorter than this continues the current letter (generator intra-gap 1u = 6 f, letter gap 3u = 18 f — 2u sits between) |
+| `SEND_LETTER_GAP` | `2.5 * TONE_UNIT` (15 f) | release with no press by now ends the letter and forces a decode attempt; deliberately **below** the generator's 3u letter gap (18 f) so generated letters commit with margin, and below the 7u word gap so consecutive words can't bleed together |
 
-Rationale for two gap thresholds: a short gap means "next element of the
-same letter"; once the player stops for `SEND_LETTER_GAP` we assume the
-letter is done even if they resume tapping (real inter-letter gaps are
-3u, but free-tempo players overshoot; the buffer-cap rule in §3 catches
-the rest).
+Rationale: a short gap means "next element of the same letter"; once the
+player stops for `SEND_LETTER_GAP` we assume the letter is done even if
+they resume tapping (free-tempo players overshoot; the buffer-cap rule in
+§3 catches the rest). Off-by-one at boundaries: count silence frames and
+commit the letter at `SEND_LETTER_GAP`; the generator's 18f letter gaps
+arrive only after that.
 
-**Auto-repeat filter (the tricky part).** The DMG joypad auto-repeats a
-held button with a ~9-frame cycle whose internal release phase reads as a
-false release. The repo already handles this for *presses* with the
-12-frame release window (`KEY_DEBOUNCE`, `start_quiet`/`b_quiet`/
-`a_quiet`). The sender needs the mirror rule for *releases*:
+**Auto-repeat filter — the tricky part (Phase 1 spike).** The DMG joypad
+auto-repeats a held button with a ~9-frame cycle whose internal release
+phase reads as a false release (the repo handles this for *presses* with
+the 12-frame `KEY_DEBOUNCE` window). The sender needs the mirror rule for
+*releases* — but the window is a squeeze: it must be long enough to absorb
+false releases, yet **shorter than one dot at 12 WPM (6 frames)**, or the
+generator's standard 1u intra-letter gaps get swallowed and letters run
+together. So:
 
 - When A reads released, do **not** commit the element immediately. Enter
-  a `GLUE` state (≈ `KEY_DEBOUNCE` frames): if A reads pressed again
-  within the window, treat the whole thing as one continuous hold (false
-  release; keep counting hold time as if uninterrupted).
+  a glue state of `SEND_GLUE` frames: if A reads pressed again within the
+  window, treat it as one continuous hold (false release; keep counting
+  hold time as if uninterrupted).
 - If the window expires with A still released, commit the element with the
-  hold duration recorded *before* the false-release window opened, then
-  start the gap counter.
+  hold duration recorded *before* the glue window opened, then start the
+  gap counter.
+
+**Phase 1 must measure first:** a tiny PyBoy probe (extending
+`tools/screenshot.py`'s boot-wait pattern) that holds A for ~30 frames and
+logs the raw joypad A-bit every frame, to learn the actual false-release
+phase length in PyBoy (`pb.button('a', delay=…)` drives real hardware
+semantics, so auto-repeat applies to generated test input too). Pick
+`SEND_GLUE` between that length and 6 frames. If PyBoy's false-release
+phase turns out ≥ 6 frames, revisit the approach in the spike (e.g. latching
+via the joypad repeat register) rather than guessing now.
+
+The generator gives a direct regression test for the whole chain: "S"
+(`...`) at 12 WPM is three 6f presses separated by 6f gaps; if the decoder
+reports S, the filter tuning is right.
 
 State machine (per vsync, non-blocking — no use of blocking
 `play_morse()` here):
@@ -122,14 +150,14 @@ every frame — same dirty-flag discipline as the quiz.
 
 ## 5. Implementation order (small, testable steps)
 
-1. **Plumbing**: `SCREEN_SEND`, menu label + `MENU_ITEMS`, open/B
-   navigation, entry/exit shielding, `draw_send()` stub with header text.
-   Verify: `make test`, menu still 4 items in PyBoy screenshot.
-2. **Input state machine**: GLUE-filtered edges, hold/gap counters,
+1. **Plumbing + spike**: `SCREEN_SEND`, menu label + `MENU_ITEMS`, open/B
+   navigation, entry/exit shielding, `draw_send()` stub with header text;
+   plus the auto-repeat measurement probe from §2 and the `SEND_GLUE`
+   decision. Verify: `make test`, menu still 4 items in PyBoy screenshot.
+2. **Input state machine**: glue-filtered edges, hold/gap counters,
    buffer, thresholds. Tone follows hold exactly (existing NR50/NR52
-   notes in `src/main.c` apply — no new APU code). Verify manually in
-   `make web`; PyBoy: hold patterns → received line via a
-   `tools/screenshot.py`-style RAM/text probe.
+   notes in `src/main.c` apply — no new APU code). Verify headlessly with
+   the generator driver (§6), not by hand.
 3. **Decode + display**: MORSE scan, prefix-match preview, receive line,
    `?` feedback, Start playback.
 4. **Polish + docs**: this file gets a status block, README "Screens and
@@ -142,29 +170,42 @@ every frame — same dirty-flag discipline as the quiz.
 - `make check` (header assertion + mGBA smoke + shell/js checks) after
   every step; ROM must stay under 32 KB (linker fails loudly if not —
   expected headroom is fine, new code is ~1–2 KB of text).
+- **Generator-driven decode tests (the big win from PR #3).** Add a
+  driver in the `tools/morse_play.py` pattern that feeds known Morse into
+  the send screen and asserts what the ROM decoded, via a
+  `tools/screenshot.py`-style RAM/text probe (like `quiz_ram()`):
+  - "SOS" at 12 WPM → receive line `SOS` (exercises dot/dash at 1u/3u and
+    6f/18f gaps end-to-end, including the glue window).
+  - Every A–Z letter at 12 WPM, one letter per run → each decodes to
+    itself (full table coverage; ~26 short runs).
+  - Two letters with the generator's 3u inter-letter gap → two entries, no
+    merge; word gap (7u, e.g. "KM R") → still two letters (v1 ignores
+    spaces, but must not mis-merge).
+  - A dash held well past the repeat cycle (`T` = `-`) → one dash, proving
+    the glue filter doesn't truncate long holds.
+  Wire as a test target next to `make check-morse` (e.g. `make check-send`),
+  added to `make check`.
 - `tools/screenshot.py`: add scenarios — send screen entered from menu,
   buffer mid-letter (`- . .` with prefix `R`), decoded letter with element
-  string, receive line after several letters, `?` case (`.....` is
-  unsendable as 5 elements; use `--..-` … actually any 4-buffer mismatch
-  like `....-`? no — force via a no-match 4-pattern is impossible for
-  A–Z, so test `?` by injecting via PyBoy RAM write the way
-  `quiz_ram()` does, or skip the `?` screenshot and note it). A `?` is
-  reachable by tapping an unmatched 4-element pattern such as `----`.
-  Follow the palette/tile notes in `docs/pixel-verification.md`.
+  string, receive line after several letters. Follow the
+  palette/tile notes in `docs/pixel-verification.md`.
+- `?` feedback: the generator only emits valid letter patterns, so drive
+  the `?` path by RAM-injecting an unmatched buffer (e.g. `..--`) the way
+  `quiz_ram()` pokes state, or exercise it once manually in `make web`
+  (tap `dot dot dash dash`) and note the result here.
 - `tools/test_sound.py` pattern: hold A on the send screen → tone present
-  at ~500 Hz; release → silence. Element *classification* is a timing
-  property hard to assert headlessly reliably; cover it with a one-off
-  manual pass in `make web` (dot vs dash at the 12-frame boundary feels
-  correct) and note the result in this doc.
-- Edge cases to exercise manually: holding A past the repeat cycle (GLUE
-  filter must not truncate a long dash), releasing exactly at
-  `SEND_INTRA_GAP`, B mid-hold, Start before any decode, decode of every
-  letter via scripted PyBoy taps.
+  at ~500 Hz; release → silence.
+- Edge cases to exercise manually: releasing exactly at `SEND_INTRA_MAX`,
+  B mid-hold, Start before any decode, free-tempo (faster and slower than
+  12 WPM) human taps in `make web` — the thresholds are unit-anchored to
+  12 WPM, so note the usable tempo range in this doc's status block.
 
 ## 7. Explicitly out of scope (v1)
 
-- Digits/punctuation (MORSE table is A–Z only; extending it is a separate
-  change that also affects ref/quiz).
+- Digits/punctuation (the ROM's MORSE table is A–Z only. Note
+  `tools/morse_gen.py` already maps digits 0–9, so ROM-side digit support
+  is a small follow-up once the table grows — that change also touches
+  ref/quiz and is out of scope here).
 - Spaces/words in the receive line.
 - Adaptive speed / WPM setting (fixed `TONE_UNIT`, like the quiz).
 - Persistence (no battery — receive line resets on power-off, consistent

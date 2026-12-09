@@ -10,7 +10,7 @@ Defaults: build/morseboy1.gb -> screenshots/
 Outputs (names prefixed with the ROM stem, e.g. morseboy1):
   _welcome.png       splash launch screen (pixel-art radio + title), as
                      drawn by the ROM at start
-  _menu.png          main menu (Start from welcome), items ref/quiz/level
+  _menu.png          main menu (Start from welcome), items ref/quiz/level/send
   _quiz_l1.png       Koch quiz, level 1: "lv 1", "new KM", two options
   _quiz_l2.png       Koch quiz, level 2: three options in one row
   _quiz_l4.png       Koch quiz, level 4: the 2x2 grid (four options)
@@ -22,6 +22,9 @@ Outputs (names prefixed with the ROM stem, e.g. morseboy1):
   _ref_a.png         reference screen, letter A (menu -> ref, A; letter A
                      only for now — left/right cycling exists but is not
                      exercised)
+  _send_sos.png      send screen (decoder trainer) after keying "SOS" with
+                     generated Morse on A: element row cleared, last letter
+                     S with its code under it, received line "SOS"
 
 The quiz is the Koch-method quiz (docs/koch-quiz-spec.md): questions are
 drawn from the level's letter set, and 9 of the last 10 right promotes a
@@ -62,7 +65,9 @@ import os
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pyboy
+from morse_gen import to_pyboy_events
 
 ROM_PATH = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("build/morseboy1.gb")
 OUT_DIR = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("screenshots")
@@ -98,12 +103,20 @@ INV_FONT_BASE = 0x66
 
 # WRAM addresses of the ROM's quiz state (lcc -debug map file; must stay in
 # sync with src/main.c). quiz_state: 0 = waiting for a pick, 1 = feedback.
-ADDR_QUIZ_LEVEL = 0xC0F4
-ADDR_QUIZ_ANSWER = 0xC0F8
+ADDR_QUIZ_LEVEL = 0xC13D
+ADDR_QUIZ_ANSWER = 0xC141
 ADDR_QUIZ_OPTS = 0xC0B1
-ADDR_QUIZ_SEL = 0xC0F9
-ADDR_QUIZ_STATE = 0xC0FB
-ADDR_START_LEVEL = 0xC100
+ADDR_QUIZ_SEL = 0xC142
+ADDR_QUIZ_STATE = 0xC144
+ADDR_START_LEVEL = 0xC149
+
+# WRAM address of the send screen's state: the SendState struct in
+# src/main.c (lcc -debug map file; must stay in sync with src/main.c).
+# Layout: state, hold, glue, gap, buf[4], buflen, fresh, flash, last,
+# rx[61]. rx is the received line (NUL-terminated); state: 0 = idle,
+# 1 = toning, 2 = glue, 3 = gap.
+ADDR_SEND = 0xC0D3
+ADDR_SEND_RX = 0xC0DF  # send.rx offset: 12 bytes into the struct
 
 # Fixed letters pinned for the quiz captures, as A..Z indices in the KOCH
 # order of src/main.c: level N shows the first N+1 letters (K M R S U ...).
@@ -260,6 +273,17 @@ def expect(text, want, label):
         sys.exit(1)
 
 
+def key_morse(text, wpm=12.0):
+    """Key `text` into the send screen as generated Morse on A: each element
+    is an A hold, each boundary the standard gap (same driver loop as
+    tools/morse_play.py). The ROM's letter-gap timer (SEND_LETTER_GAP, below
+    the generator's 18-frame letter gap at 12 WPM) commits each letter with
+    frames to spare, so no extra settling is needed between letters."""
+    for hold, gap in to_pyboy_events(text, wpm):
+        pb.button("a", delay=hold)
+        tick(hold + 1 + gap)
+
+
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -372,6 +396,19 @@ def main():
     tap("up")
     tap("a")
     save("ref_a")
+
+    # 13. Send screen — B back to the menu (selection stays on "ref"),
+    # down x3 to "send", A opens the decoder trainer. Key "SOS" with
+    # generated Morse; the last letter S stays on the decode row with its
+    # code, and the received line reads "SOS".
+    tap("b")
+    for _ in range(3):
+        tap("down")
+    tap("a")
+    tick(20)  # past the entry-frame shield
+    key_morse("SOS")
+    tick(30)  # let the trailing letter-gap decode settle
+    save("send_sos")
 
 
 

@@ -11,10 +11,10 @@
  *   the SOS pattern drawn as dots-and-dashes, with frequency ticks
  *   and a tuning needle above them.
  *
- *   Menu (SCREEN_MENU): a three-item list — "ref", "quiz", "level" —
- *   navigable with up/down, the current selection marked with a ">"
- *   arrow. Pressing A opens the selected screen; B does nothing (the
- *   welcome screen is one-way).
+ *   Menu (SCREEN_MENU): a four-item list — "ref", "quiz", "level",
+ *   "send" — navigable with up/down, the current selection marked with
+ *   a ">" arrow. Pressing A opens the selected screen; B does nothing
+ *   (the welcome screen is one-way).
  *
  *   Reference screen (SCREEN_REF): shows one alphabet letter with its
  *   Morse code beneath it. Left/right cycles through all 26 letters
@@ -41,6 +41,19 @@
  *   Start replays the letter (blocking, like the reference screen), B
  *   returns to the menu. The A keyer is muted on this screen.
  *
+ *   Send screen (SCREEN_SEND): the decoder trainer — the player sends,
+ *   the ROM listens (docs/plan-send-decoder.md). Holding A sounds the
+ *   keyer tone (the send screen owns the APU, like the quiz); the
+ *   state machine classifies each element as dot/dash from the hold
+ *   length, joins elements into a letter across short gaps, and decodes
+ *   it against the A..Z table when the letter gap expires (or the
+ *   4-element buffer fills). The centre shows the current element
+ *   buffer with a live prefix-match letter, decoded letters appear with
+ *   their element string and accumulate in a received line, and an
+ *   unmatchable pattern appends "?" with an inverted flash of the
+ *   element line. Start replays the last decoded letter (blocking);
+ *   B returns to the menu, silencing any in-flight element.
+ *
  *   Level screen (SCREEN_LEVEL): "start level" header, the current
  *   choice as "lv N", and the level's letter set wrapped from row 7
  *   ("set K M R S ..."). Left/right change the level 1..25 (hold to
@@ -53,7 +66,9 @@
  * Morse keyer: holding the A button sounds a ~500 Hz square wave (a
  * classic CW keyer tone); the tone lasts exactly as long as A is held,
  * on every screen except the quiz (there A is the answer key and the
- * buzz would sit on top of the Morse playback).
+ * buzz would sit on top of the Morse playback) and the send screen
+ * (there the send state machine owns the APU exclusively, tone following
+ * the filtered hold).
  * On the menu, pressing A also opens the selected screen. On the
  * reference screen, pressing Start plays the Morse code of the current
  * letter with play_morse(), blocking the main loop for the duration;
@@ -125,13 +140,15 @@ static const char *const MORSE[26] = {
 #define SCREEN_REF    2
 #define SCREEN_QUIZ   3
 #define SCREEN_LEVEL  4
+#define SCREEN_SEND   5
 
 /* Menu items, in list order (row = 5 + index). */
-#define MENU_ITEMS    3
+#define MENU_ITEMS    4
 static const char *const MENU_LABELS[MENU_ITEMS] = {
     "ref",  /* -> reference screen */
     "quiz", /* -> listen quiz screen */
-    "level" /* -> level screen */
+    "level",/* -> level screen */
+    "send"  /* -> decoder trainer (send) screen */
 };
 
 /* Splash screen: the radio art at tile-map (5,2)-(14,8), the title on
@@ -148,16 +165,15 @@ static void draw_splash(void) {
 }
 
 static void draw_menu(uint8_t sel) {
+    uint8_t i;
     cls();
     gotoxy(8, 3);
     printf("menu");
     // Item text starts at column 7; the selection arrow sits in column 5.
-    gotoxy(7, 5);
-    printf("%s", MENU_LABELS[0]);
-    gotoxy(7, 6);
-    printf("%s", MENU_LABELS[1]);
-    gotoxy(7, 7);
-    printf("%s", MENU_LABELS[2]);
+    for (i = 0; i < MENU_ITEMS; i++) {
+        gotoxy(7, (uint8_t)(5 + i));
+        printf("%s", MENU_LABELS[i]);
+    }
     gotoxy(5, (uint8_t)(5 + sel));
     putchar('>');
 }
@@ -569,23 +585,28 @@ static void quiz_new_question(void) {
     play_morse(MORSE[quiz_answer]); /* blocking; leaves the APU off */
 }
 
+/* Load the inverted feedback font (white on black) on first use, not at
+ * boot: it lands at base tile 0x66 — the slot of the second font_load —
+ * which is exactly where the splash radio's tiles sit, so the radio art
+ * is replaced by the font the first time an inverted surface is set up
+ * (the first quiz, or entering the send screen, which both pre-load it).
+ * A second load would
+ * advance the base to 0xCC, so this must run at most once; the inv_font
+ * guard makes every later call a no-op. font_load() selects the font it
+ * loads, so restore the console font afterwards. The LCD is off while
+ * the 102 tiles are written, so no half-updated pattern. INV_FONT_BASE
+ * in tools/screenshot.py must track this base. */
+static void load_inv_font(void) {
+    if (inv_font != 0) return;
+    DISPLAY_OFF;
+    font_color(DMG_WHITE, DMG_BLACK);
+    inv_font = font_load(font_ibm);
+    font_set(console_font);
+    DISPLAY_ON;
+}
+
 static void quiz_start(uint8_t level) {
-    /* The inverted feedback font (white on black) is loaded here on
-     * first use, not at boot: it lands at base tile 0x66 — the slot of
-     * the second font_load — which is exactly where the splash radio's
-     * tiles sit, so the radio art is replaced by the font the first
-     * time a quiz opens. A second load would advance the base to 0xCC,
-     * so this must run at most once. font_load() selects the font it
-     * loads, so restore the console font afterwards. The LCD is off
-     * while the 102 tiles are written, so no half-updated pattern.
-     * INV_FONT_BASE in tools/screenshot.py must track this base. */
-    if (inv_font == 0) {
-        DISPLAY_OFF;
-        font_color(DMG_WHITE, DMG_BLACK);
-        inv_font = font_load(font_ibm);
-        font_set(console_font);
-        DISPLAY_ON;
-    }
+    load_inv_font();
     quiz_level = level;
     quiz_total = 0;
     quiz_correct = 0;
@@ -602,6 +623,257 @@ static void quiz_start(uint8_t level) {
     quiz_fresh = 1;
     initrand((uint16_t)(((uint16_t)rand_seed_hi << 8) | DIV_REG));
     quiz_new_question();
+}
+
+/* --- Send screen (decoder trainer) ----------------------------------------
+ *
+ * The player taps Morse on A: the ROM sounds the keyer tone while the
+ * button is held and classifies each element as dot/dash from the hold
+ * length, joins elements into letters with the standard CW gap
+ * proportions, decodes against the A..Z table and shows the result live.
+ * The quiz is the recognition counterpart; here the player sends and the
+ * ROM listens.
+ *
+ * Constants (docs/plan-send-decoder.md §2), in vblank frames at 60 Hz:
+ *   TONE_UNIT       6   one dot length (~100 ms, shared with the keyer)
+ *   SEND_DASH_MIN   12  hold >= this classifies the element as a dash
+ *   SEND_GLUE_F      4  false-release window: a release shorter than this
+ *                       is absorbed as one continuous hold (PyBoy emits no
+ *                       false releases; real hardware buttons can bounce)
+ *   SEND_INTRA_MAX  12  a press this soon after the element commit keeps
+ *                       the letter open (generator intra-letter gap is 6f)
+ *   SEND_LETTER_GAP 15  silence this long ends the letter even if the
+ *                       player keeps tapping (generator letter gap 18f,
+ *                       word gap 42f, both land past it)
+ *
+ * The element buffer holds at most 4 elements (every A..Z code is <= 4);
+ * filling it force-decodes without waiting for the gap timer. A buffer
+ * that matches no code appends '?' and flashes the element line inverted
+ * for ~30 frames. Start replays the last decoded letter (blocking); B
+ * silences the keyer, discards the in-flight letter and returns to the
+ * menu. This screen owns the APU exclusively: the generic A-keyer branch
+ * in main() skips it, so the tone follows the filtered hold exactly.
+ */
+
+#define SEND_IDLE      0 /* waiting for the first element of a letter */
+#define SEND_TONING    1 /* A held: keyer tone on, counting the hold */
+#define SEND_GLUE      2 /* A released: false-release window, then commit */
+#define SEND_GAP       3 /* element committed, letter still open */
+
+#define SEND_DASH_MIN   (2 * TONE_UNIT)      /* 12f: hold >= this = dash */
+#define SEND_GLUE_F     4                    /* false-release window */
+#define SEND_INTRA_MAX  (2 * TONE_UNIT)      /* 12f: press soon = same letter */
+#define SEND_LETTER_GAP ((TONE_UNIT * 5) / 2) /* 15f: silence ends the letter */
+#define SEND_BUF_MAX    4                    /* longest A..Z code, in elements */
+#define SEND_FLASH      30                   /* '?' flash, in frames */
+#define SEND_RX_MAX     60                   /* received line capacity */
+
+typedef struct {
+    uint8_t state;          /* SEND_IDLE / TONING / GLUE / GAP */
+    uint8_t hold;           /* frames A has been held in this element */
+    uint8_t glue;           /* frames since the release opened the window */
+    uint8_t gap;            /* frames of silence since the last release */
+    uint8_t buf[SEND_BUF_MAX]; /* element buffer: 0 = dot, 1 = dash */
+    uint8_t buflen;
+    uint8_t fresh;          /* 1 on the frame after entry: shields the A
+                               press that opened the screen */
+    uint8_t flash;          /* '?' feedback: frames left, 0 = off */
+    uint8_t last;           /* last decoded letter index, 0xFF = none */
+    char rx[SEND_RX_MAX + 1]; /* received line, NUL-terminated */
+} SendState;
+
+static SendState send;
+
+/* Append one char to the received line; when full, the oldest scrolls
+ * off the left end (memmove keeps the line NUL-terminated). Display
+ * only: never feeds any other screen. */
+static void send_rx_append(char c) {
+    uint8_t len = (uint8_t)strlen(send.rx);
+    if (len >= SEND_RX_MAX) {
+        /* Scroll the oldest char off the left end. The memmove shifts
+         * SEND_RX_MAX-1 bytes, leaving rx[SEND_RX_MAX-1] stale, so drop the
+         * count here rather than re-running strlen (which would still see
+         * that stale byte and let the append write past the NUL). */
+        memmove(send.rx, send.rx + 1, SEND_RX_MAX - 1);
+        len--;
+    }
+    send.rx[len] = c;
+    send.rx[len + 1] = '\0';
+}
+
+/* The unique A..Z letter whose code starts with the element buffer, or
+ * 0xFF when the buffer is not a prefix of exactly one code (zero or
+ * several matches). Drives the live prefix preview while a letter is in
+ * flight; a full buffer that matches nothing is the '?' case. */
+static uint8_t send_prefix(void) {
+    uint8_t i, k, n = 0, found = 0xFF;
+    for (i = 0; i < 26; i++) {
+        const char *code = MORSE[i];
+        for (k = 0; k < send.buflen; k++)
+            if (code[k] != (send.buf[k] ? '-' : '.')) break;
+        if (k == send.buflen) { n++; found = i; }
+    }
+    return (n == 1) ? found : 0xFF;
+}
+
+/* --- Send-screen drawing --------------------------------------------------
+ *
+ * Full redraw on entry (send_start); afterwards only the rows whose
+ * content changed (element commit, decode, flash start/end) are redrawn,
+ * the same dirty-flag discipline as the quiz feedback box. The keyer tone
+ * is owned by the state machine in main(), never by the drawing code.
+ */
+
+/* Row 5: the element buffer, joined with spaces ("- . ."), centered.
+ * Clears the row first so a shrinking buffer leaves no stale glyphs. */
+static void send_draw_buf(void) {
+    char line[2 * SEND_BUF_MAX];
+    uint8_t i, len = 0;
+    for (i = 0; i < send.buflen; i++) {
+        if (i) line[len++] = ' ';
+        line[len++] = send.buf[i] ? '-' : '.';
+    }
+    line[len] = '\0';
+    gotoxy(0, 5);
+    puts("                    ");
+    if (len) {
+        gotoxy((20 - len) / 2, 5);
+        puts(line);
+    }
+}
+
+/* Rows 7-8: the decode row. While a letter is in flight (buffer
+ * non-empty) it shows the live prefix match ('*' when the buffer is no
+ * prefix of exactly one code); once idle it shows the last decoded
+ * letter with its element string under it, and keeps it until the next
+ * letter's first element commits. */
+static void send_draw_decode(void) {
+    char code[SEND_BUF_MAX + 1];
+    uint8_t i, idx;
+    gotoxy(0, 8);
+    puts("                    ");
+    if (send.buflen) {
+        idx = send_prefix();
+        gotoxy(10, 7);
+        putchar(idx == 0xFF ? '*' : (char)('A' + idx));
+        return;
+    }
+    if (send.last == 0xFF) {
+        gotoxy(10, 7);
+        putchar(' ');
+        return;
+    }
+    gotoxy(10, 7);
+    putchar((char)('A' + send.last));
+    for (i = 0; MORSE[send.last][i] != '\0'; i++)
+        code[i] = MORSE[send.last][i];
+    code[i] = '\0';
+    gotoxy((uint8_t)(10 - (strlen(code) - 1) / 2), 8);
+    puts(code);
+}
+
+/* Rows 10..: the received line as one text flow, wrapping past column 19
+ * onto the next row (the flow starts at row 10, column 0). */
+static void send_draw_rx(void) {
+    uint8_t i, x = 0, y = 10;
+    uint8_t len = (uint8_t)strlen(send.rx);
+    for (i = 0; i < len; i++) {
+        if (x >= 20) { x = 0; y++; }
+        gotoxy(x, y);
+        putchar(send.rx[i]);
+        x++;
+    }
+}
+
+static void draw_send(void) {
+    cls();
+    gotoxy(8, 1);
+    puts("send");
+    send_draw_buf();
+    send_draw_decode();
+    send_draw_rx();
+    gotoxy(1, 17);
+    puts("b:menu  start:play");
+}
+
+/* Inverted redraw of row 5 for the '?' flash: the failed element string
+ * white-on-black via the quiz's inverted font, with one space of padding
+ * each side (the space glyph is the solid black fill), centered like
+ * draw_feedback_box() — the same idiom at a smaller scale, one row.
+ * The caller must still hold the failed buffer: send_decode() calls this
+ * before clearing it. */
+static void send_draw_flash(void) {
+    char line[2 * SEND_BUF_MAX];
+    uint8_t i, len = 0, w, x0;
+    for (i = 0; i < send.buflen; i++) {
+        if (i) line[len++] = ' ';
+        line[len++] = send.buf[i] ? '-' : '.';
+    }
+    line[len] = '\0';
+    w = (uint8_t)(len + 2);
+    x0 = (uint8_t)((20 - w) / 2);
+    load_inv_font();
+    font_set(inv_font);
+    gotoxy(x0, 5);
+    putchar(' ');
+    puts(line);
+    putchar(' ');
+    font_set(console_font);
+}
+
+/* Decode the element buffer against the table. At a letter boundary the
+ * buffer is a complete letter, so match it *exactly* against the codes —
+ * a full "..." is S, not the ambiguous prefix it shares with V ("...-").
+ * (The live preview in send_draw_decode() keeps using the prefix match,
+ * where the ambiguity is meaningful: "..." could still become V.) A match
+ * appends the letter and keeps it on the decode row; no exact match
+ * appends '?' and starts the inverted flash of the element line. Clears
+ * the buffer. */
+static void send_decode(void) {
+    uint8_t i, idx = 0xFF;
+    for (i = 0; i < 26; i++) {
+        const char *code = MORSE[i];
+        uint8_t k = 0;
+        while (k < send.buflen && code[k] != '\0' &&
+               code[k] == (send.buf[k] ? '-' : '.'))
+            k++;
+        if (k == send.buflen && code[k] == '\0') { idx = i; break; }
+    }
+    if (idx != 0xFF) {
+        send.last = idx;
+        send_rx_append((char)('A' + idx));
+    } else {
+        send.last = 0xFF;
+        send_rx_append('?');
+        send.flash = SEND_FLASH;
+        send_draw_flash(); /* row 5 still holds the failed pattern */
+    }
+    send.buflen = 0;
+    send_draw_rx(); /* the rx line only ever grows or scrolls */
+}
+
+/* Reset the screen on entry: all send state is plain RAM, so this also
+ * defines the power-off reset. The entry frame itself is shielded with
+ * send.fresh (the menu handler and this screen's handler run in the same
+ * loop iteration, so the opening press edge is still live here). */
+static void send_start(void) {
+    uint8_t i;
+    /* Pre-load the inverted '?' font here, at entry, exactly as quiz_start
+     * does. Loading it lazily from send_draw_flash() would stall the frame
+     * that first decodes a '?' (the 102-tile VRAM write), freezing the keyer
+     * mid-letter; at entry the cost is absorbed by the screen transition. */
+    load_inv_font();
+    send.state = SEND_IDLE;
+    send.hold = 0;
+    send.glue = 0;
+    send.gap = 0;
+    send.buflen = 0;
+    send.flash = 0;
+    send.last = 0xFF;
+    send.rx[0] = '\0';
+    for (i = 0; i < SEND_BUF_MAX; i++) send.buf[i] = 0;
+    send.fresh = 1;
+    draw_send();
 }
 
 /* --- Level screen ---------------------------------------------------------
@@ -699,18 +971,22 @@ void main(void) {
         uint8_t pressed = (uint8_t)(j & ~jprev);
         jprev = j;
 
-        /* A: keyer tone, on every screen except the quiz (level-based: on
-         * while held). On the quiz screen A is the answer key, so the buzz
-         * would sit on top of the Morse playback. */
-        if ((j & J_A) && screen != SCREEN_QUIZ) {
-            if (!tone_playing) {
-                tone_on();
-                tone_playing = 1;
-            }
-        } else {
-            if (tone_playing) {
-                tone_off();
-                tone_playing = 0;
+        /* A: keyer tone, on every screen except the quiz and the send
+         * screen (level-based: on while held). On the quiz screen A is the
+         * answer key, so the buzz would sit on top of the Morse playback;
+         * on the send screen the send state machine owns the APU
+         * exclusively, so the tone follows its filtered hold exactly. */
+        if (screen != SCREEN_QUIZ && screen != SCREEN_SEND) {
+            if (j & J_A) {
+                if (!tone_playing) {
+                    tone_on();
+                    tone_playing = 1;
+                }
+            } else {
+                if (tone_playing) {
+                    tone_off();
+                    tone_playing = 0;
+                }
             }
         }
 
@@ -751,6 +1027,25 @@ void main(void) {
                         play_morse(MORSE[quiz_answer]);
                         tone_playing = 0;
                     }
+                } else if (screen == SCREEN_SEND) {
+                    /* Replay the last decoded letter (same blocking
+                     * pattern as the reference screen); skipped when
+                     * nothing has decoded yet. play_morse() leaves the
+                     * APU off, so drop the keyer flag and reset the
+                     * in-flight letter: the playback owns the APU, so
+                     * any element being held is discarded. */
+                    if (send.last != 0xFF) {
+                        play_morse(MORSE[send.last]);
+                        tone_playing = 0;
+                        send.state = SEND_IDLE;
+                        send.buflen = 0;
+                        send.hold = 0;
+                        send.glue = 0;
+                        send.gap = 0;
+                        send.flash = 0;
+                        send_draw_buf();
+                        send_draw_decode();
+                    }
                 }
             }
             start_quiet = 0;
@@ -765,8 +1060,16 @@ void main(void) {
          * Debounced like Start. */
         if (j & J_B) {
             if ((pressed & J_B) && b_quiet >= KEY_DEBOUNCE) {
+                if (screen == SCREEN_SEND) {
+                    /* B mid-element or mid-letter: silence the keyer
+                     * (the send machine owns it here) and discard the
+                     * in-flight letter; the screen resets on entry
+                     * anyway. */
+                    tone_off();
+                    tone_playing = 0;
+                }
                 if (screen == SCREEN_REF || screen == SCREEN_QUIZ
-                        || screen == SCREEN_LEVEL) {
+                        || screen == SCREEN_LEVEL || screen == SCREEN_SEND) {
                     screen = SCREEN_MENU;
                     draw_menu(menu_sel);
                 }
@@ -799,10 +1102,13 @@ void main(void) {
                      * reference screen's Start. */
                     quiz_start(start_level);
                     tone_playing = 0; /* play_morse() left the APU off */
-                } else {
+                } else if (menu_sel == 2) {
                     screen = SCREEN_LEVEL;
                     draw_level();
                     level_fresh = 1;
+                } else {
+                    screen = SCREEN_SEND;
+                    send_start();
                 }
             }
         }
@@ -914,6 +1220,117 @@ void main(void) {
                 if (quiz_feedback == 0) {
                     quiz_state = QUIZ_ANSWER;
                     quiz_new_question(); /* draws the grid, plays the letter */
+                }
+            }
+        }
+
+        /* Send screen: the decoder trainer's state machine. The player
+         * taps Morse on A; the generic keyer branch above skips this
+         * screen entirely, so the tone invariant below owns the APU: the
+         * keyer sounds only while an element is in flight (TONING/GLUE),
+         * which also mutes the stale tone if the opening press is still
+         * held on the frame after entry. Element classification: a hold
+         * of SEND_DASH_MIN frames or more is a dash, less is a dot. A
+         * release shorter than the glue window is a false release (button
+         * bounce) and is absorbed — the hold resumes on re-press. The gap
+         * counter runs from the release, not from the element commit, so
+         * the generator's 18-frame letter gap reaches SEND_LETTER_GAP
+         * with frames to spare while its 6-frame intra-letter gap stays
+         * under SEND_INTRA_MAX. Element presses are deliberately not
+         * debounced: the intra-letter gap is shorter than the debounce
+         * window. */
+        if (screen == SCREEN_SEND) {
+            if (send.fresh) {
+                send.fresh = 0; /* entry frame: ignore the opening A press */
+            } else {
+                uint8_t a = (uint8_t)(j & J_A);
+                /* '?' flash countdown: when it expires, restore row 5.
+                 * An element commit cancels the flash instead (row 5 is
+                 * redrawn with the new buffer anyway). */
+                if (send.flash && --send.flash == 0)
+                    send_draw_buf();
+                switch (send.state) {
+                case SEND_IDLE:
+                    if (pressed & J_A) {
+                        send.state = SEND_TONING;
+                        send.hold = 1; /* this frame counts */
+                    }
+                    break;
+                case SEND_TONING:
+                    if (a) {
+                        send.hold++;
+                    } else {
+                        send.state = SEND_GLUE;
+                        send.glue = 0;
+                        send.gap = 0; /* silence runs from the release */
+                    }
+                    break;
+                case SEND_GLUE:
+                    if (a) {
+                        /* false release inside the window: one continuous
+                         * hold, resume counting on the re-press frame */
+                        send.state = SEND_TONING;
+                        send.hold++;
+                    } else if (++send.glue >= SEND_GLUE_F) {
+                        /* window expired: commit the element with the
+                         * hold time recorded before the glue opened */
+                        send.buf[send.buflen++] =
+                            (uint8_t)(send.hold >= SEND_DASH_MIN);
+                        if (send.flash) send.flash = 0;
+                        if (send.buflen == SEND_BUF_MAX) {
+                            /* every A..Z code is <= 4 elements: force
+                             * the decode instead of waiting for a gap */
+                            send_decode();
+                            send.state = SEND_IDLE;
+                        } else {
+                            send.state = SEND_GAP;
+                        }
+                        if (!send.flash) send_draw_buf();
+                        send_draw_decode();
+                    }
+                    break;
+                case SEND_GAP:
+                    if (pressed & J_A) {
+                        if (send.gap < SEND_INTRA_MAX) {
+                            /* next element of the same letter */
+                            send.state = SEND_TONING;
+                            send.hold = 1;
+                        } else {
+                            /* the letter is over: decode what is
+                             * buffered, and this press opens the next */
+                            send_decode();
+                            send.state = SEND_TONING;
+                            send.hold = 1;
+                            if (!send.flash) send_draw_buf();
+                            send_draw_decode();
+                        }
+                    } else {
+                        send.gap++;
+                        if (send.gap >= SEND_LETTER_GAP) {
+                            send_decode();
+                            send.state = SEND_IDLE;
+                            if (!send.flash) send_draw_buf();
+                            send_draw_decode();
+                        }
+                    }
+                    break;
+                }
+            }
+            /* Tone invariant: keyer on only while an element is in flight
+             * (TONING/GLUE), checked after the switch so a transition takes
+             * effect on the same frame it is made. It also runs on the
+             * entry frame, where the fresh shield skips the switch: that
+             * mutes the stale menu-keyer tone when the opening press is
+             * still held on the frame after entry. */
+            if (send.state == SEND_TONING || send.state == SEND_GLUE) {
+                if (!tone_playing) {
+                    tone_on();
+                    tone_playing = 1;
+                }
+            } else {
+                if (tone_playing) {
+                    tone_off();
+                    tone_playing = 0;
                 }
             }
         }

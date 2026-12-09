@@ -15,11 +15,15 @@ tiles by GBDK's `png2asset` at build time. Holding the A button sounds a
 A answers questions); the tone lasts exactly as long as A is held
 (see [Sound](docs/sound.md)).
 
-Start opens a menu listing the three modes — `ref` (A..Z Morse
+Start opens a menu listing the four modes — `ref` (A..Z Morse
 reference), `quiz` (the Koch learning quiz: the ROM plays a random letter's
 Morse code and you pick it from on-screen letters; levels grow the letter
-set one Koch letter at a time, K M first, X last), and `level` (choose
-the level the quiz starts at, with the level's letter set shown).
+set one Koch letter at a time, K M first, X last), `level` (choose
+the level the quiz starts at, with the level's letter set shown), and
+`send` (tap Morse on `A` — a short hold is a dot, a long hold a dash —
+and the ROM sounds the keyer while you hold and decodes your taps into
+letters live; the production counterpart to the quiz's recognition
+training).
 Up/Down moves the `>` marker, A opens the selected mode, and B goes back
 from a mode to the menu. The start screen is the welcome screen, like in
 old games: it shows once at boot and there is no back from the menu to it
@@ -53,10 +57,11 @@ Keys: `Z`/`X` = B/A, `Enter` = Start, `Shift` = Select, arrows = d-pad, `P` = pa
 | Screen | Shows | Keys |
 | --- | --- | --- |
 | Start | pixel-art radio (SOS as dots-and-dashes on its dial) with `morseboy1` below and a blinking `press start` | `Start` → menu |
-| Menu | list of `ref` / `quiz` / `level`; `>` marks the selection (starts on `ref`) | `Up`/`Down` move, `A` opens the selected mode, `B` does nothing (the welcome screen is one-way) |
+| Menu | list of `ref` / `quiz` / `level` / `send`; `>` marks the selection (starts on `ref`) | `Up`/`Down` move, `A` opens the selected mode, `B` does nothing (the welcome screen is one-way) |
 | Reference | one letter A..Z with its Morse code, `n/26` counter | `Left`/`Right` cycle (hold to repeat), `B` → menu |
 | Quiz | `lv N  score C/T` (correct/seen, all levels), `new X` (the level's newest letter), a 2x2 grid of four letters for set ≥ 4, one centered row for set 2–3, `>` marks the selection | on entry and after each answer a random letter's Morse code is played; `Left`/`Right`/`Up`/`Down` move the selection, `A` answers, `Start` replays the current letter, `B` → menu |
 | Level | `start level` header, `lv N`, the level's letter set wrapped from row 7 | `Left`/`Right` change the level 1..25 (hold to repeat), `A` starts the quiz at that level, `B` → menu |
+| Send | `send` header, the in-flight element buffer centred, the last decoded letter with its code beneath, the received line wrapped from row 10, and a `b:menu  start:play` hint | hold `A` to tap Morse (short hold = dot, long hold = dash); the ROM sounds the keyer while held and decodes each letter after the letter gap; `Start` replays the last letter, `B` → menu |
 
 Notes:
 

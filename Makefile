@@ -27,7 +27,7 @@ CSOURCES  := src/main.c
 # not change the ROM bytes.
 LCCFLAGS  := -msm83:gb
 
-.PHONY: all rom test check check-header check-shell check-js web screenshot tiles clean sync
+.PHONY: all rom test check check-header check-shell check-js web screenshot tiles clean sync morse-play check-morse
 
 UV      ?= uv
 
@@ -72,7 +72,7 @@ test: rom
 
 # --- checks (aggregated gate: make check) -----------------------------------
 
-check: rom check-header check-rom check-shell check-js
+check: rom check-header check-rom check-shell check-js check-morse
 
 # Validate the post-link DMG header: 48-byte Nintendo logo at 0x104..0x133,
 # CGB flag 0x00 (DMG-only) at 0x143, header + global checksums.
@@ -86,6 +86,15 @@ sync:
 		echo "uv not found — install it: https://docs.astral.sh/uv/"; exit 1; \
 	fi
 	$(UV) sync
+
+# Unit tests for the Morse generator (pure Python, stdlib-only).
+check-morse:
+	python3 tools/test_morse_gen.py
+
+# Feed generated Morse into the ROM as A-button presses via PyBoy (sound on).
+# Usage: make morse-play TEXT="SOS" WPM=12
+morse-play: rom sync
+	$(UV) run python tools/morse_play.py $(ROM) $(or $(TEXT),SOS) $(or $(WPM),12)
 
 # PyBoy headless pixel capture -> build/morseboy1_frame.png
 screenshot: rom sync

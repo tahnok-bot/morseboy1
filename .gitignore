@@ -2,3 +2,4 @@ build/
 .venv/
 node_modules/
 *.ihx
+__pycache__/

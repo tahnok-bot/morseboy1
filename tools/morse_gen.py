@@ -89,13 +89,18 @@ def morse_units(text: str) -> list[tuple[str, int]]:
     return seq
 
 
-def _on_off_frames(text: str, wpm: float) -> list[tuple[int, int]]:
-    """Return a list of (on_frames, off_frames_after) pulses for the text.
+def to_pyboy_events(text: str, wpm: float) -> list[tuple[int, int]]:
+    """Return (hold_frames, gap_frames) pulses for a PyBoy driver loop.
 
-    Each pulse is one Morse element (dot/dash): on_frames the A is held, then
-    off_frames the A is released before the next pulse. Consecutive gaps are
-    folded so that the silence between an on-pulse and the next on-pulse equals
-    the standard gap for that boundary.
+    Each pulse is one Morse element (dot/dash): hold_frames the A is held,
+    then gap_frames the A is released before the next pulse. Consecutive gaps
+    are folded so that the silence between an on-pulse and the next on-pulse
+    equals the standard gap for that boundary.
+
+    For each tuple the caller does:
+        pb.button('a', delay=hold)   # press A, auto-release after `hold` ticks
+        pb.tick(hold + 1 + gap)      # advance; release lands on the tick after hold
+    The +1 accounts for pyboy.button()'s release-on-following-tick semantics.
     """
     u = wpm_to_dot_frames(wpm)
     units = morse_units(text)
@@ -105,7 +110,6 @@ def _on_off_frames(text: str, wpm: float) -> list[tuple[int, int]]:
     # the silence after the preceding pulse (or trailing silence if last).
     i = 0
     n = len(units)
-    # Leading silence: none (start on first element).
     while i < n:
         kind, units_n = units[i]
         if kind in ('dot', 'dash'):
@@ -119,8 +123,7 @@ def _on_off_frames(text: str, wpm: float) -> list[tuple[int, int]]:
             pulses.append((on, off_units * u))
             i = j
         else:
-            # a gap with no following on-pulse (trailing): emit as pure silence
-            # attach to previous pulse if any, else record leading silence (ignored)
+            # a gap with no following on-pulse (trailing): attach to previous pulse
             if pulses:
                 on0, off0 = pulses[-1]
                 pulses[-1] = (on0, off0 + units_n * u)
@@ -137,23 +140,12 @@ def morse_frames(text: str, wpm: float) -> list[dict]:
     """
     events: list[dict] = []
     t = 0
-    for on, off in _on_off_frames(text, wpm):
+    for on, off in to_pyboy_events(text, wpm):
         events.append({'button': 'a', 'action': 'press', 'frame': t})
         t += on
         events.append({'button': 'a', 'action': 'release', 'frame': t})
         t += off
     return events
-
-
-def to_pyboy_events(text: str, wpm: float) -> list[tuple[int, int]]:
-    """Group the schedule into (hold_frames, gap_frames) tuples for a driver loop.
-
-    For each tuple the caller does:
-        pb.button('a', delay=hold)   # press A, auto-release after `hold` ticks
-        pb.tick(hold + 1 + gap)      # advance; release lands on the tick after hold
-    The +1 accounts for pyboy.button()'s release-on-following-tick semantics.
-    """
-    return [(on, off) for (on, off) in _on_off_frames(text, wpm)]
 
 
 if __name__ == '__main__':

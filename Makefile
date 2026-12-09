@@ -117,7 +117,14 @@ check-shell:
 check-js:
 	node --check web/server.mjs
 
+# The mGBA WASM core is an npm dependency that web/server.mjs serves from
+# node_modules; install it on first run so `make web` works from a fresh clone
+# (otherwise /mgba.js and /mgba.wasm 404 and the emulator never boots).
 web: rom
+	@if [ ! -e node_modules/@thenick775/mgba-wasm/dist/mgba.wasm ]; then \
+		echo "web: installing @thenick775/mgba-wasm (first run)..."; \
+		npm install; \
+	fi
 	node web/server.mjs
 
 clean:

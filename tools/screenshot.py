@@ -10,7 +10,8 @@ Defaults: build/morseboy1.gb -> screenshots/
 Outputs (names prefixed with the ROM stem, e.g. morseboy1):
   _welcome.png       splash launch screen (pixel-art radio + title), as
                      drawn by the ROM at start
-  _menu.png          main menu (Start from welcome), items ref/quiz/level
+  _menu.png          main menu (Start from welcome), items
+                     ref/quiz/level/decode
   _quiz_l1.png       Koch quiz, level 1: "lv 1", "new KM", two options
   _quiz_l2.png       Koch quiz, level 2: three options in one row
   _quiz_l4.png       Koch quiz, level 4: the 2x2 grid (four options)
@@ -22,6 +23,9 @@ Outputs (names prefixed with the ROM stem, e.g. morseboy1):
   _ref_a.png         reference screen, letter A (menu -> ref, A; letter A
                      only for now — left/right cycling exists but is not
                      exercised)
+  _decode.png        decode screen with "SOS" keyed in at 12 WPM (frame-
+                     accurate A-button events from tools/morse_gen.py),
+                     decoded output and the live "now:" line visible
 
 The quiz is the Koch-method quiz (docs/koch-quiz-spec.md): questions are
 drawn from the level's letter set, and 9 of the last 10 right promotes a
@@ -64,6 +68,8 @@ from pathlib import Path
 
 import pyboy
 
+from morse_gen import to_pyboy_events
+
 ROM_PATH = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("build/morseboy1.gb")
 OUT_DIR = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("screenshots")
 STEM = ROM_PATH.stem
@@ -98,12 +104,12 @@ INV_FONT_BASE = 0x66
 
 # WRAM addresses of the ROM's quiz state (lcc -debug map file; must stay in
 # sync with src/main.c). quiz_state: 0 = waiting for a pick, 1 = feedback.
-ADDR_QUIZ_LEVEL = 0xC0F4
-ADDR_QUIZ_ANSWER = 0xC0F8
+ADDR_QUIZ_LEVEL = 0xC1C2
+ADDR_QUIZ_ANSWER = 0xC1C6
 ADDR_QUIZ_OPTS = 0xC0B1
-ADDR_QUIZ_SEL = 0xC0F9
-ADDR_QUIZ_STATE = 0xC0FB
-ADDR_START_LEVEL = 0xC100
+ADDR_QUIZ_SEL = 0xC1C7
+ADDR_QUIZ_STATE = 0xC1C9
+ADDR_START_LEVEL = 0xC1CE
 
 # Fixed letters pinned for the quiz captures, as A..Z indices in the KOCH
 # order of src/main.c: level N shows the first N+1 letters (K M R S U ...).
@@ -372,6 +378,22 @@ def main():
     tap("up")
     tap("a")
     save("ref_a")
+
+    # 13. Decode screen — B back to the menu (selection stays on "ref"),
+    # down x3 to "decode", A, then key "SOS" at 12 WPM. The A-button
+    # events come from the frame-accurate generator (tools/morse_gen.py,
+    # the same source morse_play.py feeds); the trailing silence lets the
+    # last letter auto-commit, so the capture shows "SOS" in the output.
+    tap("b")
+    tap("down")
+    tap("down")
+    tap("down")
+    tap("a")
+    for hold, gap in to_pyboy_events("SOS", 12.0):
+        pb.button("a", delay=hold)
+        tick(hold + 1 + gap)
+    tick(60)
+    save("decode")
 
 
 

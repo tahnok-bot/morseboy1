@@ -1,6 +1,6 @@
 /* morseboy1 — minimal Game Boy (DMG) demo built with GBDK-2020.
  *
- * Five screens:
+ * Six screens:
  *
  *   Splash screen (SCREEN_SPLASH): a pixel-art vintage radio (10x7
  *   tiles of generated art, see the splash-art block below) with the
@@ -11,10 +11,10 @@
  *   the SOS pattern drawn as dots-and-dashes, with frequency ticks
  *   and a tuning needle above them.
  *
- *   Menu (SCREEN_MENU): a three-item list — "ref", "quiz", "level" —
- *   navigable with up/down, the current selection marked with a ">"
- *   arrow. Pressing A opens the selected screen; B does nothing (the
- *   welcome screen is one-way).
+ *   Menu (SCREEN_MENU): a four-item list — "ref", "quiz", "level",
+ *   "decode" — navigable with up/down, the current selection marked
+ *   with a ">" arrow. Pressing A opens the selected screen; B does
+ *   nothing (the welcome screen is one-way).
  *
  *   Reference screen (SCREEN_REF): shows one alphabet letter with its
  *   Morse code beneath it. Left/right cycles through all 26 letters
@@ -49,6 +49,18 @@
  *   shielded for one frame (level_fresh), so it cannot also start the
  *   quiz. The choice is remembered in plain RAM (resets to 1 on
  *   power-off) and is also the level the "quiz" menu item starts at.
+ *
+ *   Decode screen (SCREEN_DECODE): a Morse decoder. The player keys
+ *   Morse into the A button — the same level-based key the keyer tone
+ *   sounds — and the screen shows the decoded text. The ROM measures
+ *   every element (A held) and gap (A released) in frames, estimates
+ *   the dot unit adaptively (see the decode block below) and
+ *   classifies: dot/dash at 2x the unit, intra-letter vs letter gap
+ *   at 2x, word gap at 5x. A pending letter is committed when the
+ *   silence after it reaches the letter gap (3x the unit), so the last
+ *   letter of a message lands in the text on the natural post-message
+ *   pause. Start clears the output; B returns to the menu. Design in
+ *   docs/decode-spec.md.
  *
  * Morse keyer: holding the A button sounds a ~500 Hz square wave (a
  * classic CW keyer tone); the tone lasts exactly as long as A is held,
@@ -120,18 +132,20 @@ static const char *const MORSE[26] = {
  *
  * All screens use the 20x18 character grid of the DMG console.
  */
-#define SCREEN_SPLASH 0
-#define SCREEN_MENU   1
-#define SCREEN_REF    2
-#define SCREEN_QUIZ   3
-#define SCREEN_LEVEL  4
+#define SCREEN_SPLASH  0
+#define SCREEN_MENU    1
+#define SCREEN_REF     2
+#define SCREEN_QUIZ    3
+#define SCREEN_LEVEL   4
+#define SCREEN_DECODE  5
 
 /* Menu items, in list order (row = 5 + index). */
-#define MENU_ITEMS    3
+#define MENU_ITEMS    4
 static const char *const MENU_LABELS[MENU_ITEMS] = {
-    "ref",  /* -> reference screen */
-    "quiz", /* -> listen quiz screen */
-    "level" /* -> level screen */
+    "ref",    /* -> reference screen */
+    "quiz",   /* -> listen quiz screen */
+    "level",  /* -> level screen */
+    "decode"  /* -> Morse decoder screen */
 };
 
 /* Splash screen: the radio art at tile-map (5,2)-(14,8), the title on
@@ -158,6 +172,8 @@ static void draw_menu(uint8_t sel) {
     printf("%s", MENU_LABELS[1]);
     gotoxy(7, 7);
     printf("%s", MENU_LABELS[2]);
+    gotoxy(7, 8);
+    printf("%s", MENU_LABELS[3]);
     gotoxy(5, (uint8_t)(5 + sel));
     putchar('>');
 }
@@ -650,6 +666,231 @@ static void draw_level(void) {
     printf("A:start B:menu");
 }
 
+/* --- Decode screen --------------------------------------------------------
+ *
+ * A Morse decoder: the player keys Morse into the A button and the screen
+ * shows the decoded text. A is the keyer itself — level-based, tone on
+ * while held, off when released (the same signal the A keyer tone sounds)
+ * — so "hearing" Morse is just measuring A-held durations (elements) and
+ * A-released durations (gaps) in frames. This is exactly the input the
+ * test harness drives (tools/morse_play.py with SCREEN=decode, see
+ * docs/morse-gen-spec.md) and what a human sees/hears: the keyer tone
+ * sounds the pattern as it is keyed.
+ *
+ * Speed is adaptive: dec_unit (estimated frames per dot) starts at
+ * DECODE_UNIT_DEF (6 frames, ~12 WPM, matching TONE_UNIT) and is
+ * re-estimated from every element, newest sample weighted twice and
+ * rounded: dec_unit = (2*ref + dec_unit + 1) / 3, ref = the dot
+ * duration or dash/3, clamped to 3..16 frames. The rounding matters:
+ * with plain integer division the estimate can sink one step below the
+ * true unit and stay there (each new sample then maps back to the same
+ * low value), collapsing the thresholds until intra-letter gaps look
+ * like letter gaps. The 3-frame floor keeps the intra/letter threshold
+ * (2x) strictly above the fastest supported intra-letter gap (16 WPM
+ * measures 4 frames or less).
+ *
+ *   element on  < 2 frames           noise, ignored
+ *   element on  < 2 * unit           dot
+ *   element on  >= 2 * unit          dash
+ *   gap off     < 2 * unit           intra-letter (elements keep the letter)
+ *   gap off     < 5 * unit           letter gap -> the letter is decoded
+ *   gap off     >= 5 * unit          word gap  -> letter decoded + a space
+ *
+ * (The dot/dash and intra/letter splits sit at 2x, the letter/word split
+ * at 5x, mid-way between the standard 1x/3x element times and 3x/7x
+ * gaps.) The intra/letter threshold is 2x — not 1.5x — because the
+ * measured durations come in a frame short of the nominal ones (an
+ * element of 6 frames reads as 5: the press frame resets the counter
+ * rather than counting), and the unit estimate therefore lands a unit
+ * below the true one. At 2x the threshold still has the full unit of
+ * margin on each side even then; at 1.5x the two sides would touch and
+ * a single frame of jitter would split letters.
+ *
+ * A pending letter is committed (dec_commit_pending) in two ways, both
+ * idempotent: on the press that follows a gap longer than the
+ * intra-letter threshold (the letter is over), and, while A is still
+ * released, as soon as the silence after it reaches the letter gap
+ * (3 * unit) — which is what lands the last letter of a message on the
+ * player's natural post-message pause, with no extra key. At commit the
+ * accumulated elements are looked up in MORSE[] (A..Z); an unknown
+ * pattern decodes to '?'.
+ *
+ * The output wraps over a 20x10 region (rows 3-12) and, once full, drops
+ * its oldest character per new one (a ticker). Row 13 shows the pending
+ * letter's elements and the estimated speed (wpm = 72 / unit, the inverse
+ * of the dot = 1.2/wpm s convention); rows 14-15 the hints. The whole
+ * screen fits the 16-row LCD (rows 0-15); the old layout's "B:menu" sat
+ * on row 16, off-screen.
+ *
+ * Entry is shielded: the A press that opened the screen (still held when
+ * it does, or a quick tap) must not be measured as an element, so
+ * dec_ready stays 0 until A reads as released once. Start clears the
+ * output and re-shields for the same reason; B returns to the menu.
+ */
+#define DECODE_TEXT_ROW  3  /* first row of the output region */
+#define DECODE_ROWS      10
+#define DECODE_COLS      20
+#define DECODE_MAX       (DECODE_ROWS * DECODE_COLS)
+#define DECODE_UNIT_DEF  6  /* frames per dot at ~12 WPM (TONE_UNIT) */
+
+static uint8_t dec_ready = 0;    /* 1 once A has read as released (post-entry) */
+static uint8_t dec_a_down = 0;   /* A state on the previous frame */
+static uint8_t dec_ticks = 0;    /* frames since the last A state change */
+static uint8_t dec_unit = DECODE_UNIT_DEF;  /* estimated frames per dot */
+static uint8_t dec_codelen = 0;  /* elements accumulated for the pending letter */
+static uint8_t dec_len = 0;      /* characters in dec_text */
+static char dec_code[5];         /* pending letter's elements ('.'/'-', 4 max) */
+static char dec_text[DECODE_MAX + 1];
+
+static void dec_draw_text(void) {
+    uint8_t i, x, y;
+    for (y = 0; y < DECODE_ROWS; y++) {
+        gotoxy(0, (uint8_t)(DECODE_TEXT_ROW + y));
+        for (x = 0; x < DECODE_COLS; x++) {
+            i = (uint8_t)((uint8_t)(y * DECODE_COLS) + x);
+            putchar((char)(i < dec_len ? dec_text[i] : ' '));
+        }
+    }
+}
+
+/* Row 13: the pending letter's elements and the estimated speed. The
+ * unit estimate is clamped to 3..16, so the WPM figure (72 / unit) is at
+ * most two digits; 20 columns always suffice (5 + 4 + 2 + 5 + 2). */
+static void dec_draw_now(void) {
+    char line[20];
+    uint8_t n = 0, i;
+    uint8_t u = (uint8_t)(72 / dec_unit);
+    const char *w = "now: ";
+    while (*w)
+        line[n++] = *w++;
+    for (i = 0; i < dec_codelen; i++)
+        line[n++] = dec_code[i];
+    line[n++] = ' ';
+    line[n++] = ' ';
+    line[n++] = 'w';
+    line[n++] = 'p';
+    line[n++] = 'm';
+    line[n++] = ' ';
+    if (u >= 10) {
+        line[n++] = (char)('0' + (u / 10));
+        line[n++] = (char)('0' + (u % 10));
+    } else {
+        line[n++] = (char)('0' + u);
+    }
+    for (; n < 20; n++)
+        line[n] = ' ';
+    gotoxy(0, 13);
+    printf("%s", line);
+}
+
+/* Append one character to the output, dropping the oldest when full. */
+static void dec_append(char c) {
+    if (dec_len >= DECODE_MAX) {
+        memmove(dec_text, dec_text + 1, dec_len);
+        dec_len--;
+    }
+    dec_text[dec_len++] = c;
+    dec_text[dec_len] = 0;
+    dec_draw_text();
+}
+
+/* Decode the pending letter (if any) into the output: a MORSE[] hit
+ * yields its letter, anything else a '?'. */
+static void dec_commit_pending(void) {
+    char ch = '?';
+    uint8_t i;
+    if (dec_codelen == 0)
+        return;
+    dec_code[dec_codelen] = 0;
+    for (i = 0; i < 26; i++) {
+        if (strcmp(dec_code, MORSE[i]) == 0) {
+            ch = (char)('A' + i);
+            break;
+        }
+    }
+    dec_codelen = 0;
+    dec_append(ch);
+    dec_draw_now();
+}
+
+/* A was just released, held for `dur` frames: classify the element and
+ * re-estimate the dot unit from it. */
+static void dec_element_done(uint8_t dur) {
+    uint8_t dash, ref;
+    if (dur < 2)
+        return;  /* shorter than a frame's worth of keying: noise */
+    dash = (uint8_t)(dur >= dec_unit * 2);
+    ref = (uint8_t)(dash ? (dur / 3) : dur);
+    dec_unit = (uint8_t)(((uint16_t)ref * 2 + dec_unit + 1) / 3);
+    if (dec_unit < 3)
+        dec_unit = 3;
+    if (dec_unit > 16)
+        dec_unit = 16;
+    if (dec_codelen < 4)
+        dec_code[dec_codelen++] = (char)(dash ? '-' : '.');
+    dec_draw_now();
+}
+
+/* One frame of the decode screen. `a` is A's state this frame (the
+ * joypad sample shared by all screens in main). */
+static void dec_frame(uint8_t a) {
+    if (!dec_ready) {
+        /* Entry shield: swallow A until it reads as released once, so
+         * the press that opened the screen is never measured. */
+        if (a == 0)
+            dec_ready = 1;
+        dec_a_down = a;
+        dec_ticks = 0;
+        return;
+    }
+    if (a != dec_a_down) {
+        if (dec_a_down) {
+            dec_element_done(dec_ticks);  /* element just ended */
+        } else {
+            /* New press after a dec_ticks-frame gap. A gap past the
+             * intra-letter threshold ends the pending letter (it may
+             * already have been auto-committed by the silence: the commit
+             * is then a no-op); a word gap also adds a space. */
+            if (dec_ticks >= dec_unit * 2)
+                dec_commit_pending();
+            if (dec_ticks >= dec_unit * 5 && dec_len > 0)
+                dec_append(' ');
+        }
+        dec_a_down = a;
+        dec_ticks = 0;
+        return;
+    }
+    dec_ticks++;
+    if (a == 0 && dec_codelen > 0 && dec_ticks >= dec_unit * 3)
+        dec_commit_pending();  /* letter gap elapsed: commit the letter */
+}
+
+static void draw_decode(void) {
+    cls();
+    gotoxy(3, 1);
+    printf("morse decoder");
+    dec_draw_text();
+    dec_draw_now();
+    gotoxy(0, 14);
+    printf("A:key start:clear");
+    gotoxy(0, 15);
+    printf("B:menu");
+}
+
+/* Reset the decoder for a fresh session (entry from the menu, or a
+ * Start-clear): empty output and pending letter, default unit estimate,
+ * A re-shielded, full redraw. */
+static void decode_start(void) {
+    dec_ready = 0;
+    dec_a_down = 0;
+    dec_ticks = 0;
+    dec_unit = DECODE_UNIT_DEF;
+    dec_codelen = 0;
+    dec_len = 0;
+    dec_text[0] = 0;
+    draw_decode();
+}
+
 void main(void) {
     // Four-shade DMG palette: the splash radio art uses light gray
     // (index 1) and dark gray (index 2). The console font's glyphs use
@@ -751,6 +992,9 @@ void main(void) {
                         play_morse(MORSE[quiz_answer]);
                         tone_playing = 0;
                     }
+                } else if (screen == SCREEN_DECODE) {
+                    /* Clear the decoded output (and re-shield A). */
+                    decode_start();
                 }
             }
             start_quiet = 0;
@@ -766,7 +1010,7 @@ void main(void) {
         if (j & J_B) {
             if ((pressed & J_B) && b_quiet >= KEY_DEBOUNCE) {
                 if (screen == SCREEN_REF || screen == SCREEN_QUIZ
-                        || screen == SCREEN_LEVEL) {
+                        || screen == SCREEN_LEVEL || screen == SCREEN_DECODE) {
                     screen = SCREEN_MENU;
                     draw_menu(menu_sel);
                 }
@@ -799,10 +1043,13 @@ void main(void) {
                      * reference screen's Start. */
                     quiz_start(start_level);
                     tone_playing = 0; /* play_morse() left the APU off */
-                } else {
+                } else if (menu_sel == 2) {
                     screen = SCREEN_LEVEL;
                     draw_level();
                     level_fresh = 1;
+                } else {
+                    screen = SCREEN_DECODE;
+                    decode_start();
                 }
             }
         }
@@ -916,6 +1163,14 @@ void main(void) {
                     quiz_new_question(); /* draws the grid, plays the letter */
                 }
             }
+        }
+
+        /* Decode screen: A keys the Morse (dec_frame measures every A
+         * state change and the gaps between, see the decode block above).
+         * The A keyer tone already sounds the held pattern on this
+         * screen, so the player hears what is being decoded. */
+        if (screen == SCREEN_DECODE) {
+            dec_frame((uint8_t)((j & J_A) ? 1 : 0));
         }
 
         /* A's release-window update runs last, after every handler that

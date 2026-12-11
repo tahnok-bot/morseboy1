@@ -803,21 +803,25 @@ static void draw_send(void) {
  * The caller must still hold the failed buffer: send_decode() calls this
  * before clearing it. */
 static void send_draw_flash(void) {
-    char line[2 * SEND_BUF_MAX];
+    /* The padding spaces are part of the string so the whole flash is one
+     * puts(): GBDK-2020's puts() leaves the cursor at the START OF THE NEXT
+     * LINE, so a putchar(' ') after puts() would land at (0, y+1) and paint
+     * a stray solid-black inverted-space tile off the left edge (row 6). */
+    char line[2 * SEND_BUF_MAX + 3]; /* " " + elements + " " + NUL */
     uint8_t i, len = 0, w, x0;
+    line[len++] = ' ';
     for (i = 0; i < send.buflen; i++) {
         if (i) line[len++] = ' ';
         line[len++] = send.buf[i] ? '-' : '.';
     }
+    line[len++] = ' ';
     line[len] = '\0';
-    w = (uint8_t)(len + 2);
+    w = len;
     x0 = (uint8_t)((20 - w) / 2);
     load_inv_font();
     font_set(inv_font);
     gotoxy(x0, 5);
-    putchar(' ');
     puts(line);
-    putchar(' ');
     font_set(console_font);
 }
 
@@ -1258,7 +1262,10 @@ void main(void) {
                     break;
                 case SEND_TONING:
                     if (a) {
-                        send.hold++;
+                        /* Clamp at 255: hold is a uint8_t, and an
+                         * unclamped 256+ frame hold (~4.3 s) would wrap
+                         * to 0 and could commit as a dot on release. */
+                        if (send.hold < 255) send.hold++;
                     } else {
                         send.state = SEND_GLUE;
                         send.glue = 0;
@@ -1270,7 +1277,7 @@ void main(void) {
                         /* false release inside the window: one continuous
                          * hold, resume counting on the re-press frame */
                         send.state = SEND_TONING;
-                        send.hold++;
+                        if (send.hold < 255) send.hold++; /* clamped, as in TONING */
                     } else if (++send.glue >= SEND_GLUE_F) {
                         /* window expired: commit the element with the
                          * hold time recorded before the glue opened */

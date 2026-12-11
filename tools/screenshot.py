@@ -25,6 +25,14 @@ Outputs (names prefixed with the ROM stem, e.g. morseboy1):
   _send_sos.png      send screen (decoder trainer) after keying "SOS" with
                      generated Morse on A: element row cleared, last letter
                      S with its code under it, received line "SOS"
+  _send_error.png    send screen mid-'?' flash: four dashes with no exact
+                     match overflow the element buffer and force-decode to
+                     '?'; the failed string "- - - -" flashes on the element
+                     row in the inverted font. The script also asserts the
+                     row below stays empty during and after the flash
+                     (regression: GBDK's puts() parks the cursor at the next
+                     line, so the flash's trailing padding space used to
+                     leave a stray solid-black tile at the left edge)
 
 The quiz is the Koch-method quiz (docs/koch-quiz-spec.md): questions are
 drawn from the level's letter set, and 9 of the last 10 right promotes a
@@ -185,6 +193,17 @@ def decode_feedback():
     x0, x1 = min(nz), max(nz)
     # inv font: tile = INV_FONT_BASE + (char - 0x20)
     return "".join(chr(r8[c] - INV_FONT_BASE + 0x20) for c in range(x0 + 1, x1))
+
+
+def send_row_text(row):
+    """Decode a tile-map row drawn with the inverted font (the send screen's
+    '?' flash); '' when the row holds no tiles."""
+    r = [mem[0x9800 + row * 32 + c] for c in range(20)]
+    nz = [c for c in range(20) if r[c] != 0]
+    if not nz:
+        return ""
+    # inv font: tile = INV_FONT_BASE + (char - 0x20)
+    return "".join(chr(r[c] - INV_FONT_BASE + 0x20) for c in range(min(nz), max(nz) + 1))
 
 
 def quiz_ram():
@@ -409,6 +428,34 @@ def main():
     key_morse("SOS")
     tick(30)  # let the trailing letter-gap decode settle
     save("send_sos")
+
+    # 14. Send '?' error flash. Four dashes with intra-element gaps: no
+    # exact match exists for "----", so the full buffer force-decodes to '?'
+    # (SEND_BUF_MAX) and send_draw_flash() paints the failed string on row 5
+    # in the inverted font. Capture mid-flash, then check the stray-tile
+    # regression: row 6 (directly below) must stay empty during the flash
+    # and after it expires.
+    DASH = 12   # SEND_DASH_MIN = 2 * TONE_UNIT
+    INTRA = 6   # one TONE_UNIT of silence between elements of a letter
+    for _ in range(4):
+        pb.button("a", delay=DASH)
+        tick(DASH + 1 + INTRA)
+    tick(8)  # the force-decode fired ~5 frames after the last release
+    line = send_row_text(5)
+    expect(line, " - - - - ", "send_error flash line")
+    row6 = [mem[0x9800 + 6 * 32 + c] for c in range(20)]
+    if any(row6):
+        print(f"send_error: stray tile(s) on row 6 during flash: {row6}",
+              file=sys.stderr)
+        sys.exit(1)
+    save("send_error")
+    tick(40)  # SEND_FLASH = 30: the flash has expired and row 5 cleared
+    line = send_row_text(5)
+    row6 = [mem[0x9800 + 6 * 32 + c] for c in range(20)]
+    if line or any(row6):
+        print(f"send_error: tile(s) left after flash expiry: "
+              f"row5={line!r} row6={row6}", file=sys.stderr)
+        sys.exit(1)
 
 
 

@@ -29,7 +29,11 @@
     canvas {
       width: min(70vw, 480px);
       height: auto;
-      aspect-ratio: 3 / 2;
+      /* Game Boy / Game Boy Color screens are 160x144 (10:9), NOT the
+         GBA's 240x160 (3:2). mGBA's GB core outputs 160x144 and sets the
+         canvas size itself; forcing 3:2 here stretched the picture wider
+         than real hardware. */
+      aspect-ratio: 10 / 9;
       image-rendering: pixelated;
       border-radius: 4px;
       display: block;
@@ -122,7 +126,7 @@
 </head>
 <body>
   <h1>MORSEBOY1</h1>
-  <div id="frame"><canvas id="canvas" width="240" height="160"></canvas></div>
+  <div id="frame"><canvas id="canvas" width="160" height="144"></canvas></div>
   <div id="status">loading emulator core…</div>
 
   <div class="pad" id="pad">

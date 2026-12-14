@@ -14,3 +14,7 @@ This folder holds the deeper details.
 
 `research/` holds earlier toolchain research notes (from the pre-GBDK
 RGBDS era); `plan-toolchain-upgrade.md` is the associated plan.
+
+`references/` holds vendored third-party reference material — currently a
+CC0 snapshot of [Pan Docs](https://gbdev.io/pandocs/), the standard Game Boy
+hardware reference (see [references/README.md](references/README.md)).

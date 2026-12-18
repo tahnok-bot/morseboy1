@@ -10,7 +10,7 @@ Defaults: build/morseboy1.gb -> screenshots/
 Outputs (names prefixed with the ROM stem, e.g. morseboy1):
   _welcome.png       splash launch screen (pixel-art radio + title), as
                      drawn by the ROM at start
-  _menu.png          main menu (Start from welcome), items ref/quiz/level
+  _menu.png          main menu (Start from welcome), items ref/quiz/level/send
   _quiz_l1.png       Koch quiz, level 1: "lv 1", "new KM", two options
   _quiz_l2.png       Koch quiz, level 2: three options in one row
   _quiz_l4.png       Koch quiz, level 4: the 2x2 grid (four options)
@@ -22,6 +22,17 @@ Outputs (names prefixed with the ROM stem, e.g. morseboy1):
   _ref_a.png         reference screen, letter A (menu -> ref, A; letter A
                      only for now — left/right cycling exists but is not
                      exercised)
+  _send_sos.png      send screen (decoder trainer) after keying "SOS" with
+                     generated Morse on A: element row cleared, last letter
+                     S with its code under it, received line "SOS"
+  _send_error.png    send screen mid-'?' flash: four dashes with no exact
+                     match overflow the element buffer and force-decode to
+                     '?'; the failed string "- - - -" flashes on the element
+                     row in the inverted font. The script also asserts the
+                     row below stays empty during and after the flash
+                     (regression: GBDK's puts() parks the cursor at the next
+                     line, so the flash's trailing padding space used to
+                     leave a stray solid-black tile at the left edge)
 
 The quiz is the Koch-method quiz (docs/koch-quiz-spec.md): questions are
 drawn from the level's letter set, and 9 of the last 10 right promotes a
@@ -62,7 +73,9 @@ import os
 import sys
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 import pyboy
+from morse_gen import to_pyboy_events
 
 ROM_PATH = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("build/morseboy1.gb")
 OUT_DIR = Path(sys.argv[2]) if len(sys.argv) > 2 else Path("screenshots")
@@ -98,12 +111,20 @@ INV_FONT_BASE = 0x66
 
 # WRAM addresses of the ROM's quiz state (lcc -debug map file; must stay in
 # sync with src/main.c). quiz_state: 0 = waiting for a pick, 1 = feedback.
-ADDR_QUIZ_LEVEL = 0xC0F4
-ADDR_QUIZ_ANSWER = 0xC0F8
+ADDR_QUIZ_LEVEL = 0xC13D
+ADDR_QUIZ_ANSWER = 0xC141
 ADDR_QUIZ_OPTS = 0xC0B1
-ADDR_QUIZ_SEL = 0xC0F9
-ADDR_QUIZ_STATE = 0xC0FB
-ADDR_START_LEVEL = 0xC100
+ADDR_QUIZ_SEL = 0xC142
+ADDR_QUIZ_STATE = 0xC144
+ADDR_START_LEVEL = 0xC149
+
+# WRAM address of the send screen's state: the SendState struct in
+# src/main.c (lcc -debug map file; must stay in sync with src/main.c).
+# Layout: state, hold, glue, gap, buf[4], buflen, fresh, flash, last,
+# rx[61]. rx is the received line (NUL-terminated); state: 0 = idle,
+# 1 = toning, 2 = glue, 3 = gap.
+ADDR_SEND = 0xC0D3
+ADDR_SEND_RX = 0xC0DF  # send.rx offset: 12 bytes into the struct
 
 # Fixed letters pinned for the quiz captures, as A..Z indices in the KOCH
 # order of src/main.c: level N shows the first N+1 letters (K M R S U ...).
@@ -172,6 +193,17 @@ def decode_feedback():
     x0, x1 = min(nz), max(nz)
     # inv font: tile = INV_FONT_BASE + (char - 0x20)
     return "".join(chr(r8[c] - INV_FONT_BASE + 0x20) for c in range(x0 + 1, x1))
+
+
+def send_row_text(row):
+    """Decode a tile-map row drawn with the inverted font (the send screen's
+    '?' flash); '' when the row holds no tiles."""
+    r = [mem[0x9800 + row * 32 + c] for c in range(20)]
+    nz = [c for c in range(20) if r[c] != 0]
+    if not nz:
+        return ""
+    # inv font: tile = INV_FONT_BASE + (char - 0x20)
+    return "".join(chr(r[c] - INV_FONT_BASE + 0x20) for c in range(min(nz), max(nz) + 1))
 
 
 def quiz_ram():
@@ -258,6 +290,17 @@ def expect(text, want, label):
         print(f"{label}: unexpected feedback {text!r} (want prefix {want!r})",
               file=sys.stderr)
         sys.exit(1)
+
+
+def key_morse(text, wpm=12.0):
+    """Key `text` into the send screen as generated Morse on A: each element
+    is an A hold, each boundary the standard gap (same driver loop as
+    tools/morse_play.py). The ROM's letter-gap timer (SEND_LETTER_GAP, below
+    the generator's 18-frame letter gap at 12 WPM) commits each letter with
+    frames to spare, so no extra settling is needed between letters."""
+    for hold, gap in to_pyboy_events(text, wpm):
+        pb.button("a", delay=hold)
+        tick(hold + 1 + gap)
 
 
 def main():
@@ -372,6 +415,47 @@ def main():
     tap("up")
     tap("a")
     save("ref_a")
+
+    # 13. Send screen — B back to the menu (selection stays on "ref"),
+    # down x3 to "send", A opens the decoder trainer. Key "SOS" with
+    # generated Morse; the last letter S stays on the decode row with its
+    # code, and the received line reads "SOS".
+    tap("b")
+    for _ in range(3):
+        tap("down")
+    tap("a")
+    tick(20)  # past the entry-frame shield
+    key_morse("SOS")
+    tick(30)  # let the trailing letter-gap decode settle
+    save("send_sos")
+
+    # 14. Send '?' error flash. Four dashes with intra-element gaps: no
+    # exact match exists for "----", so the full buffer force-decodes to '?'
+    # (SEND_BUF_MAX) and send_draw_flash() paints the failed string on row 5
+    # in the inverted font. Capture mid-flash, then check the stray-tile
+    # regression: row 6 (directly below) must stay empty during the flash
+    # and after it expires.
+    DASH = 12   # SEND_DASH_MIN = 2 * TONE_UNIT
+    INTRA = 6   # one TONE_UNIT of silence between elements of a letter
+    for _ in range(4):
+        pb.button("a", delay=DASH)
+        tick(DASH + 1 + INTRA)
+    tick(8)  # the force-decode fired ~5 frames after the last release
+    line = send_row_text(5)
+    expect(line, " - - - - ", "send_error flash line")
+    row6 = [mem[0x9800 + 6 * 32 + c] for c in range(20)]
+    if any(row6):
+        print(f"send_error: stray tile(s) on row 6 during flash: {row6}",
+              file=sys.stderr)
+        sys.exit(1)
+    save("send_error")
+    tick(40)  # SEND_FLASH = 30: the flash has expired and row 5 cleared
+    line = send_row_text(5)
+    row6 = [mem[0x9800 + 6 * 32 + c] for c in range(20)]
+    if line or any(row6):
+        print(f"send_error: tile(s) left after flash expiry: "
+              f"row5={line!r} row6={row6}", file=sys.stderr)
+        sys.exit(1)
 
 
 

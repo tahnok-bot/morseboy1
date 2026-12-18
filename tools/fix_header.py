@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 fix_header.py — complete the DMG header of a GBDK-built ROM (in place).
 

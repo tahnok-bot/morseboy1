@@ -115,3 +115,8 @@ Deeper details live in [docs/](docs/):
 | [docs/sound.md](docs/sound.md) | APU Morse keyer implementation and headless audio checks |
 | [docs/web-emulator.md](docs/web-emulator.md) | mGBA WASM page, COOP/COEP requirement, dev server, phone controls |
 | [docs/extending.md](docs/extending.md) | adding source files, MBC banks, sprites, tiles, audio |
+
+## License
+
+GPL-3.0-or-later. See [LICENSE](LICENSE). Source files carry an
+`SPDX-License-Identifier: GPL-3.0-or-later` header.

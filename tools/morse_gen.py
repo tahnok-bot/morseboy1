@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 morse_gen.py — generate Morse code at a variable WPM as timed Game Boy button
 events for PyBoy.

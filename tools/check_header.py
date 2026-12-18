@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 check_header.py — validate the DMG ROM header of build/morseboy1.gb.
 

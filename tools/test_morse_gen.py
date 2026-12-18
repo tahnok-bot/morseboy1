@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """Unit tests for morse_gen.py — plain asserts, run under the PyBoy venv."""
 import sys
 from pathlib import Path

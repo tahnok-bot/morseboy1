@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 screenshot.py — render the ROM headlessly with PyBoy and save one PNG per
 screen, driving the real UI with joypad input.

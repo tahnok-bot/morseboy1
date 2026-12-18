@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 morse_play.py — feed generated Morse into the ROM as A-button presses via PyBoy.
 

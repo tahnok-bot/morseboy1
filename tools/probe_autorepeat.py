@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 probe_autorepeat.py — measure PyBoy's joypad auto-repeat false-release
 behavior (the Phase 1 spike from docs/plan-send-decoder.md section 2).

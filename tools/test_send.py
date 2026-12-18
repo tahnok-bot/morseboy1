@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 test_send.py — end-to-end test of the send screen (decoder trainer).
 

@@ -1,3 +1,4 @@
+/* SPDX-License-Identifier: GPL-3.0-or-later */
 /* morseboy1 — minimal Game Boy (DMG) demo built with GBDK-2020.
  *
  * Five screens:

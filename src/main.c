@@ -704,16 +704,20 @@ static void send_rx_append(char c) {
 /* The unique A..Z letter whose code starts with the element buffer, or
  * 0xFF when the buffer is not a prefix of exactly one code (zero or
  * several matches). Drives the live prefix preview while a letter is in
- * flight; a full buffer that matches nothing is the '?' case. */
+ * flight; a full buffer that matches nothing is the '?' case. A match
+ * alone does not end the scan: a second match means ambiguity ('*'),
+ * so the loop bails out as soon as one shows up. */
 static uint8_t send_prefix(void) {
-    uint8_t i, k, n = 0, found = 0xFF;
+    uint8_t i, k, found = 0xFF;
     for (i = 0; i < 26; i++) {
         const char *code = MORSE[i];
         for (k = 0; k < send.buflen; k++)
             if (code[k] != (send.buf[k] ? '-' : '.')) break;
-        if (k == send.buflen) { n++; found = i; }
+        if (k != send.buflen) continue;
+        if (found != 0xFF) return 0xFF; /* second match: ambiguous */
+        found = i;
     }
-    return (n == 1) ? found : 0xFF;
+    return found;
 }
 
 /* --- Send-screen drawing --------------------------------------------------

@@ -1,3 +1,4 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
 // morseboy1 — tiny zero-dependency dev server for the mGBA WASM emulator.
 //
 // Serves web/index.html, the mgba-wasm runtime (js + wasm), and the freshly

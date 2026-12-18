@@ -1,4 +1,5 @@
 #!/bin/sh
+# SPDX-License-Identifier: GPL-3.0-or-later
 # release.sh — create a Gitea release of the ROM built from the current SHA.
 #
 # Usage: tools/release.sh [tag] [release name]

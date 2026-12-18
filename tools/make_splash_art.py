@@ -1,4 +1,5 @@
 #!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
 """
 make_splash_art.py — source of truth for the splash screen's pixel art.
 

@@ -229,9 +229,12 @@
       // loop over `keys` would add a duplicate handler per entry, so
       // every keypress (including P/R) would fire that many times.
       addEventListener('keydown', (e) => {
+        // Ignore auto-repeat: without this, holding R resets (and holding
+        // P toggles pause) on every repeat event, not just the press.
+        if (e.repeat) return;
         if (e.code === 'KeyP') { togglePause(); return; }
         if (e.code === 'KeyR') { resetGame(); return; }
-        if (keys[e.code] && !e.repeat) Module.buttonPress(keys[e.code]);
+        if (keys[e.code]) Module.buttonPress(keys[e.code]);
       });
       addEventListener('keyup', (e) => {
         if (keys[e.code]) Module.buttonUnpress(keys[e.code]);

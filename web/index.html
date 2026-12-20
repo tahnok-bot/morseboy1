@@ -225,16 +225,17 @@
         KeyZ: 'B', KeyX: 'A', KeyEnter: 'Start', ShiftLeft: 'Select', ShiftRight: 'Select',
         ArrowUp: 'Up', ArrowDown: 'Down', ArrowLeft: 'Left', ArrowRight: 'Right',
       };
-      for (const [code, button] of Object.entries(keys)) {
-        addEventListener('keydown', (e) => {
-          if (e.code === 'KeyP') { togglePause(); return; }
-          if (e.code === 'KeyR') { resetGame(); return; }
-          if (keys[e.code] && !e.repeat) Module.buttonPress(keys[e.code]);
-        });
-        addEventListener('keyup', (e) => {
-          if (keys[e.code]) Module.buttonUnpress(keys[e.code]);
-        });
-      }
+      // One listener pair for the whole key map: registering inside a
+      // loop over `keys` would add a duplicate handler per entry, so
+      // every keypress (including P/R) would fire that many times.
+      addEventListener('keydown', (e) => {
+        if (e.code === 'KeyP') { togglePause(); return; }
+        if (e.code === 'KeyR') { resetGame(); return; }
+        if (keys[e.code] && !e.repeat) Module.buttonPress(keys[e.code]);
+      });
+      addEventListener('keyup', (e) => {
+        if (keys[e.code]) Module.buttonUnpress(keys[e.code]);
+      });
 
       // Touch / on-screen buttons: multi-touch safe (hold d-pad while
       // keying A), pointer capture so a sliding finger can't leave a

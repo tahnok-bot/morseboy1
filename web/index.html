@@ -192,7 +192,7 @@
       say('booting…');
       const ok = Module.loadGame(romPath);
       if (!ok) throw new Error('loadGame failed');
-      const runningMsg = `running on ${version} — HELLO GBC! demo (DMG only, classic $E0 green)`;
+      const runningMsg = `running on ${version} — morseboy1 (DMG only)`;
       say(runningMsg);
 
       // Pause is a toggle (P / pill). Pause used to have no resume —

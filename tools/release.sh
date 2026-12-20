@@ -53,7 +53,7 @@ TAG=${1:-g$SHORT}
 NAME=${2:-morseboy1 $TAG}
 BODY="morseboy1 ROM for ${SHA} (DMG-only, 32 KB).
 
-Built from \`src/main.asm\` with RGBDS; smoke-tested with mGBA headless.
+Built from \`src/main.c\` with GBDK-2020; smoke-tested with mGBA headless.
 Run \`make check\` before building your own copy."
 
 if [ -n "$(git status --porcelain)" ]; then

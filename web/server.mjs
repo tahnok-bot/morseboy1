@@ -47,8 +47,17 @@ const server = createServer(async (req, res) => {
   res.setHeader('Cross-Origin-Embedder-Policy', 'require-corp');
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
 
-  const url = new URL(req.url, `http://${req.headers.host ?? 'localhost'}`);
-  const path = decodeURIComponent(url.pathname);
+  let path;
+  try {
+    const url = new URL(req.url, `http://${req.headers.host ?? 'localhost'}`);
+    path = decodeURIComponent(url.pathname);
+  } catch {
+    // Malformed request target / percent-encoding (e.g. /%zz): reject
+    // instead of letting the throw kill the server process.
+    res.writeHead(400, { 'Content-Type': 'text/plain' });
+    res.end('bad request');
+    return;
+  }
 
   const file = ROUTES[path] ?? (path.startsWith('/build/') ? path.slice(1) : null);
   if (!file || req.method !== 'GET' && req.method !== 'HEAD') {

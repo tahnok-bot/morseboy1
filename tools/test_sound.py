@@ -1,25 +1,25 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-or-later
 """
-test_sound.py — verify the Morse keyer tone headlessly with PyBoy.
+test_sound.py — verify the ROM's Morse playback sound headlessly with PyBoy.
 
 Usage:
   uv run python tools/test_sound.py [rom.gb]
 
 Boots the ROM, then:
   1. asserts the audio buffer is silent with no key held,
-  2. holds button A for ~1.5 s and asserts a tone is present and its
-     frequency is near 500 Hz,
-  3. releases A and asserts the audio buffer is silent again,
-  4. re-presses A and asserts the tone comes back (re-trigger works),
-  5. navigates Start (SOS -> menu), A (menu -> reference, letter "A"),
-  6. presses Start on the reference screen and asserts the Morse code
+  2. holds button A for ~1.5 s on the splash screen and asserts
+     silence — the A-hold keyer tone has been removed from every
+     screen,
+  3. navigates Start (SOS -> menu), A (menu -> reference, letter "A"),
+  4. presses Start on the reference screen and asserts the Morse code
      of "A" (".-", 36 frames) is heard: tone bursts with silent gaps
-     between the elements, then silence after the string finishes,
-  7. navigates to the quiz (B -> menu, down, A) and asserts the first
+     between the elements at ~500 Hz, then silence after the string
+     finishes,
+  5. navigates to the quiz (B -> menu, down, A) and asserts the first
      quiz letter is played on entry (the letter is random, so only the
      tone-burst structure is checked),
-  8. confirms a pick (A), waits out the feedback mark and the next
+  6. confirms a pick (A), waits out the feedback mark and the next
      letter's play, then presses Start and asserts the current quiz
      letter is replayed: tone bursts with silent gaps, silence after.
 
@@ -72,6 +72,21 @@ def peak(samples):
     return int(np.max(np.abs(samples))) if samples.size else 0
 
 
+def longest_tone_run(frames):
+    """Concatenate the longest run of consecutive non-silent frames."""
+    best, run = [], []
+    for f in frames:
+        if f.size and peak(f) > 0:
+            run.append(f)
+        else:
+            if len(run) > len(best):
+                best = run
+            run = []
+    if len(run) > len(best):
+        best = run
+    return np.concatenate(best) if best else np.zeros(0, dtype=np.int8)
+
+
 def frequency_hz(samples, rate):
     """Zero-crossing estimate of the dominant tone frequency."""
     s = samples - np.mean(samples)
@@ -98,35 +113,17 @@ pb.tick(60)
 s_idle = collect(40)
 check("silent with no key", peak(s_idle) == 0, f"peak={peak(s_idle)}")
 
-# 2. Holding A plays a ~500 Hz tone.
+# 2. Holding A is silent: the A-hold keyer tone has been removed from
+# every screen (on the splash A does nothing at all).
 pb.button_press("A")
 s_held = collect(90)  # ~1.5 s
-p = peak(s_held)
-check("tone while A held", p > 0, f"peak={p}")
-hz = frequency_hz(s_held, rate)
-check(
-    "tone ~500 Hz",
-    abs(hz - EXPECTED_HZ) / EXPECTED_HZ < HZ_TOLERANCE,
-    f"measured {hz:.1f} Hz",
-)
-
-# 3. Releasing A stops the tone. Allow a few frames for the release event
-# to reach the ROM and for the ROM to power the APU off.
+check("silent while A held (keyer removed)", peak(s_held) == 0, f"peak={peak(s_held)}")
 pb.button_release("A")
 pb.tick(3)  # flush event propagation + ROM polling latency
-s_off = collect(40)
-check("silent after A released", peak(s_off) == 0, f"peak={peak(s_off)}")
 
-# 4. Pressing A again sounds the tone again (re-trigger works).
-pb.button_press("A")
-pb.tick(3)  # same latency allowance, the other way around
-s_held2 = collect(30)
-p2 = peak(s_held2)
-check("tone again on re-press", p2 > 0, f"peak={p2}")
-
-# 5. Navigate to the reference screen (letter "A" at boot): Start goes
+# 3. Navigate to the reference screen (letter "A" at boot): Start goes
 # SOS -> menu, A goes menu -> reference. A is released right after
-# each press so the keyer tone doesn't mask the checks.
+# each press.
 pb.button_release("A")
 pb.tick(3)
 pb.button_press("START")
@@ -140,7 +137,7 @@ pb.tick(18)  # release latency + A debounce window (12 frames) elapses
 s_ref = collect(10)
 check("silent on reference screen", peak(s_ref) == 0, f"peak={peak(s_ref)}")
 
-# 6. Start plays the Morse of the current letter ("A" -> ".-": 6f dot,
+# 4. Start plays the Morse of the current letter ("A" -> ".-": 6f dot,
 # 6f gap, 18f dash, 6f gap = 36 frames). Expect tone bursts, silent gap
 # frames, and silence at the end of the window (playback done, APU off).
 pb.button_press("START")
@@ -149,6 +146,12 @@ pb.button_release("START")
 play_frames = collect_frames(45)
 p3 = peak(np.concatenate(play_frames))
 check("tone while Start plays the letter", p3 > 0, f"peak={p3}")
+hz = frequency_hz(longest_tone_run(play_frames), rate)
+check(
+    "playback tone ~500 Hz",
+    abs(hz - EXPECTED_HZ) / EXPECTED_HZ < HZ_TOLERANCE,
+    f"measured {hz:.1f} Hz",
+)
 silent = sum(1 for f in play_frames if f.size and peak(f) == 0)
 check(
     "gaps between elements (intermittent tone)",
@@ -158,12 +161,11 @@ check(
 tail = np.concatenate(play_frames[-3:])
 check("silent after the letter finished", peak(tail) == 0, f"peak={peak(tail)}")
 
-# 7. Quiz: B back to the menu (selection stays on "ref"), move down to
+# 5. Quiz: B back to the menu (selection stays on "ref"), move down to
 # "quiz", A opens it — quiz_start() plays the first letter immediately
 # (blocking, up to 84 frames for the longest letter, Q "--.-"). The
 # letter is random, so only the burst structure is checked. A is
-# released right away so the keyer tone cannot keep the APU on after the
-# play.
+# released right away.
 pb.button_press("B")
 pb.tick(6)
 pb.button_release("B")
@@ -187,25 +189,24 @@ check(
     f"{silent_q} silent frames in 80",
 )
 
-# 7b. The A keyer is muted on the quiz screen: holding A must stay
-# silent (the keyer buzz would otherwise sit on top of the Morse
-# playback). Note the initial press here is a fresh edge (A was released
-# long ago), so it may silently confirm the random question — the
-# 12-frame debounce only rejects the DMG auto-repeat edges of a held
-# button. Confirming makes no sound, so the silence check below holds
-# either way.
+# 5b. Holding A on the quiz screen stays silent: the A-hold keyer has
+# been removed, and confirming a pick makes no sound. Note the initial
+# press here is a fresh edge (A was released long ago), so it may
+# silently confirm the random question — the 12-frame debounce only
+# rejects the DMG auto-repeat edges of a held button. Either way the
+# silence check below holds.
 pb.button_press("A")
 pb.tick(3)  # press propagation + ROM polling latency
 s_quiz_held = collect(30)
 check(
-    "no keyer buzz while A held on the quiz",
+    "silent while A held on the quiz",
     peak(s_quiz_held) == 0,
     f"peak={peak(s_quiz_held)}",
 )
 pb.button_release("A")
-pb.tick(18)  # release latency + A debounce window so step 8's tap counts
+pb.tick(18)  # release latency + A debounce window so step 6's tap counts
 
-# 8. A confirms the (random) question — unless 7b's fresh press already
+# 6. A confirms the (random) question — unless 7b's fresh press already
 # did (it can be absorbed while the entry letter is still playing), in
 # which case it is ignored here: the feedback state skips the confirm.
 # Either way the feedback mark stays up at most 150 frames, then the

@@ -10,10 +10,11 @@ replayed through PyBoy, makes the ROM hear (or play back) that Morse.
 
 ## How the ROM hears Morse
 
-The ROM's A keyer tone (`src/main.c`) is **level-based on the A button**:
-while A reads as held and the screen is not the quiz, channel 1 plays a ~500 Hz
-tone; when A is released the APU powers off. So "Morse" to the ROM is simply
-the pattern of A being down (dash/dot = tone on) vs up (silence).
+The send screen's state machine (`src/main.c`) reads the **A button as
+level**: a hold is an element (dot or dash, classified from the hold length),
+a release ends it. So "Morse" to the ROM is simply the pattern of A being
+down vs up. (The A-hold keyer tone that once sounded channel 1 has been
+removed; the only sound left is `play_morse()`'s playback.)
 
 Therefore generating Morse for the emulator == driving the **A button** with
 variable hold times. No sound sampling is needed — we only need correct
@@ -114,9 +115,8 @@ for hold, gap in to_pyboy_events(text, wpm):
     pb.tick(hold + 1 + gap)      # advance; the release lands on the tick after hold
 ```
 
-This produces real audio in PyBoy (with `sound_emulated=True`) and also drives
-the ROM's level-based keyer so any future decoder can be exercised against a
-known input.
+This drives the ROM's A button so the send screen's decoder can be exercised
+against a known input.
 
 Makefile targets:
 - `make check-morse` — run `tools/test_morse_gen.py` (stdlib-only, no venv).

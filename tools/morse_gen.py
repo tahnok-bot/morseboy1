@@ -4,10 +4,12 @@
 morse_gen.py — generate Morse code at a variable WPM as timed Game Boy button
 events for PyBoy.
 
-The ROM's A keyer tone is level-based on the A button (on while held, off when
-released), so "Morse" to the emulator is just the pattern of A down/up with
-variable hold times. This module turns a text string + WPM into a frame-accurate
-schedule of A press/release events using standard CW proportions:
+"Morse" to the emulator is just the pattern of A down/up with variable hold
+times: the send screen's decoder reads A as held/released and classifies
+elements from the hold lengths. (The ROM's A-hold keyer tone has been
+removed; the only sound left is the play_morse() playback.) This module turns
+a text string + WPM into a frame-accurate schedule of A press/release events
+using standard CW proportions:
 
     dot  = 1 unit on
     dash = 3 units on

@@ -11,7 +11,7 @@ Morse in three rules:
 
 1. **Full speed from the start.** Letters are played at the target speed
    from the very first lesson; the speed is never increased (and never
-   decreased) until the whole set is learned. Our keyer already plays at
+   decreased) until the whole set is learned. Our playback already runs at
    **12 WPM** (`TONE_UNIT` = 6 frames/dot ≈ 100 ms), which is Koch's own
    ~60 chars/min. No change.
 2. **Start with two very different characters**, then **add exactly one
@@ -169,8 +169,9 @@ row 15:  start:replay
 - During the feedback box, A skips it (next question at once); the
   confirm press that raised the box is absorbed by the A debounce, so
   only a fresh press skips.
-- Start replay, B to menu, A keyer muted on quiz, A-press shield on entry:
-  all unchanged.
+- Start replay, B to menu, A-press shield on entry: all unchanged. (The
+  A-hold keyer tone, since removed from every screen, made the quiz
+  muting moot.)
 
 ### 7.2 Level screen (new, third menu item)
 

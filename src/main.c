@@ -314,7 +314,8 @@ static void play_morse(const char *code) {
  *
  * Controls: up/down/left/right move the selection (press edge only — no
  * hold-repeat; one-row grids wrap left/right, up/down is ignored), A
- * confirms the pick, Start replays the letter (handled in main's Start
+ * confirms the pick — and skips the feedback box (the next question
+ * starts at once), Start replays the letter (handled in main's Start
  * block, like the reference screen), B returns to the menu (handled in
  * main's B block).
  *
@@ -330,7 +331,8 @@ static void play_morse(const char *code) {
  * font, see draw_feedback_box()) reading "CORRECT", "WRONG, IT WAS X",
  * "LEVEL UP: ADD X" or "ALL 26 LEARNED". Then the next question starts,
  * which plays its letter at once — so the tone is the cue that the new
- * question is up.
+ * question is up. An A press (press edge, debounced like the confirm)
+ * skips the box early: the next question starts on that frame.
  */
 #define QUIZ_ANSWER     0 /* state: waiting for the player's pick */
 #define QUIZ_FEEDBACK   1 /* state: showing the feedback box */
@@ -1189,8 +1191,8 @@ void main(void) {
         /* Quiz: up/down/left/right move the selection (press edge only —
          * the 2x2 grid toggles, the one-row grids wrap within the row,
          * up/down is ignored there), A confirms the pick (debounced like
-         * the menu). During the feedback box the input is ignored except
-         * for B (above). */
+         * the menu). During the feedback box A skips it (next question at
+         * once) and B leaves (above); other input is ignored. */
         if (screen == SCREEN_QUIZ) {
             if (quiz_fresh) {
                 quiz_fresh = 0; /* entry frame: ignore the opening A press */
@@ -1225,10 +1227,20 @@ void main(void) {
                     draw_quiz(QUIZ_DRAW_FEEDBACK);
                 }
             } else if (quiz_feedback > 0) {
-                quiz_feedback--;
-                if (quiz_feedback == 0) {
+                if ((pressed & J_A) && a_quiet >= KEY_DEBOUNCE) {
+                    /* A skips the feedback box: the next question starts
+                     * at once (its letter plays immediately). The confirm
+                     * press that raised the box is absorbed by the
+                     * debounce (a_quiet zeroed on its frame), so only a
+                     * fresh press skips. */
                     quiz_state = QUIZ_ANSWER;
                     quiz_new_question(); /* draws the grid, plays the letter */
+                } else {
+                    quiz_feedback--;
+                    if (quiz_feedback == 0) {
+                        quiz_state = QUIZ_ANSWER;
+                        quiz_new_question(); /* draws the grid, plays the letter */
+                    }
                 }
             }
         }

@@ -418,6 +418,68 @@ static const uint8_t QUIZ_ROW[4] = {6, 6, 11, 11};
 static font_t console_font;  /* plain console font, base tile 0x00 */
 static font_t inv_font;      /* recoloured white-on-black font, base tile 0x66 */
 
+/* --- Centered dot/dash glyph patch ---------------------------------------
+ *
+ * The stock IBM glyphs sit at different heights — '.' on the baseline,
+ * '-' at mid-height — so a code string like ".-." reads ragged. After
+ * each font_load() both tiles are redrawn as 2px-tall marks centred on
+ * rows 3-4 of the 8x8 cell: the dot a 2x2 block (cols 3-4), the dash a
+ * 6x2 bar (cols 1-6), so dots and dashes share one level (the splash
+ * art's dial pattern uses the same idea at pixel scale).
+ *
+ * The font maps character c to tile base + (c - 0x20) — the mapping
+ * tools/screenshot.py decodes tile rows with — so '-' is tile 0x0D and
+ * '.' is 0x0E: adjacent, and one two-tile set_bkg_data() covers both.
+ *
+ * Tile data is the on-VRAM format (docs/pixel-verification.md): 16 bytes
+ * per tile, two bytes per row — low bitplane then high — bit 7 the
+ * leftmost pixel. The console font paints glyphs in palette index 3
+ * (DMG_BLACK, 0b11) on index 0 (DMG_WHITE, 0b00); the inverted font the
+ * other way round (see the feedback-box comment above), so each glyph
+ * exists in two colourings below. font_load() copies the tiles once and
+ * font_set() never rewrites tile data, so the patch survives font
+ * switches. */
+#define CONSOLE_FONT_BASE 0x00 /* first font_load after font_init() */
+#define INV_FONT_BASE     0x66 /* second font_load; the splash art's slot */
+#define MORSE_DASH_TILE   0x0D /* '-' = 0x2D - 0x20 */
+#define MORSE_DOT_TILE    0x0E /* '.' = 0x2E - 0x20 */
+
+/* Dash tile then dot tile, for set_bkg_data(base + MORSE_DASH_TILE, 2, ..).
+ * Plain: glyph bytes 0xFF/0xFF (index 3) on 0x00/0x00 (index 0). */
+static const uint8_t morse_tiles_plain[32] = {
+    /* '-' — 6x2 bar on rows 3-4 (bytes 6-9), cols 1-6 (mask 0x7E) */
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x7E, 0x7E,
+    0x7E, 0x7E,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    /* '.' — 2x2 block on rows 3-4, cols 3-4 (mask 0x18) */
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x18, 0x18,
+    0x18, 0x18,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+};
+
+/* Inverted: glyph bytes 0x00/0x00 (index 0) on 0xFF/0xFF (index 3). */
+static const uint8_t morse_tiles_inv[32] = {
+    /* '-' */
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0x81, 0x81,
+    0x81, 0x81,
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    /* '.' */
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    0xE7, 0xE7,
+    0xE7, 0xE7,
+    0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+};
+
+/* Redraw the '-' and '.' glyph tiles of the font at `base` (the two tiles
+ * are adjacent, dash first). Call right after font_load(), inside the
+ * surrounding DISPLAY_OFF window like the load itself. */
+static void patch_morse_glyphs(uint8_t base, const uint8_t *tiles) {
+    set_bkg_data((uint8_t)(base + MORSE_DASH_TILE), 2, tiles);
+}
+
 /* Draw the feedback line as an inverted box: white text on a solid black
  * field, three rows tall, centered, with a one-tile border (the border and
  * the word padding are the font's solid black space glyph). It fits between
@@ -602,6 +664,7 @@ static void load_inv_font(void) {
     DISPLAY_OFF;
     font_color(DMG_WHITE, DMG_BLACK);
     inv_font = font_load(font_ibm);
+    patch_morse_glyphs(INV_FONT_BASE, morse_tiles_inv);
     font_set(console_font);
     DISPLAY_ON;
 }
@@ -953,6 +1016,7 @@ void main(void) {
     font_init();
     font_color(DMG_BLACK, DMG_WHITE);
     console_font = font_load(font_ibm);
+    patch_morse_glyphs(CONSOLE_FONT_BASE, morse_tiles_plain);
 
     draw_splash();
 

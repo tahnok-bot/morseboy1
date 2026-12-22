@@ -11,8 +11,8 @@
 #   GITEA_URL     Gitea base URL   (default http://10.66.0.1:3000)
 #   GITEA_REPO    owner/repo       (default opencode-bot/morseboy1)
 #   GITEA_TOKEN   access token with write access to the repo.
-#                 If unset, the default login's token from the tea CLI
-#                 config (/data/config/tea.yml) is used.
+#                 If unset, the Gitea CLI's login for GITEA_URL is used
+#                 (gt auth token).
 #
 # What it does:
 #   1. builds the ROM with `make` (so the artifact matches this tree)
@@ -25,16 +25,12 @@ set -eu
 GITEA_URL=${GITEA_URL:-http://10.66.0.1:3000}
 GITEA_REPO=${GITEA_REPO:-opencode-bot/morseboy1}
 API="$GITEA_URL/api/v1/repos/$GITEA_REPO"
-# Token: $GITEA_TOKEN, else the (default) login from the tea CLI config.
+# Token: $GITEA_TOKEN, else the Gitea CLI login for this instance.
 if [ -z "${GITEA_TOKEN:-}" ]; then
-    GITEA_TOKEN=$(python3 -c "
-import yaml
-d = yaml.safe_load(open('/data/config/tea.yml'))
-l = next((x for x in d.get('logins', []) if x.get('default')), d['logins'][0])
-print(l['token'])" 2>/dev/null) || true
+    GITEA_TOKEN=$(gt auth token --host "$GITEA_URL" --no-input 2>/dev/null) || true
 fi
 if [ -z "$GITEA_TOKEN" ]; then
-    echo "error: no Gitea token: set GITEA_TOKEN or fix /data/config/tea.yml" >&2
+    echo "error: no Gitea token: set GITEA_TOKEN or run gt auth login --host $GITEA_URL" >&2
     exit 1
 fi
 

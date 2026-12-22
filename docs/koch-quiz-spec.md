@@ -138,9 +138,11 @@ level display change.
 - Playback speed stays at 12 WPM (`TONE_UNIT` = 6). Per Koch rule 1 the
   speed is fixed for the whole learning phase; raising the speed after all
   26 letters is a possible follow-up, **out of scope** here.
-- The existing ~2.5 s feedback pause between questions acts as a natural
+- The ~2.5 s feedback pause between questions acts as a natural
   Farnsworth-style word gap (character rate 12 WPM, overall rate much
-  slower). No timing changes.
+  slower). No timing changes — but an A press skips the feedback box
+  early, so the pause is a default rather than a forced wait; the next
+  letter plays at once.
 
 ## 7. Screens and controls
 
@@ -164,6 +166,9 @@ row 15:  start:replay
   never overlaps the other; 3 options: columns 7/10/13); Left/Right moves
   within the row (wrap), Up/Down is ignored. For set size ≥ 4 the existing
   2×2 grid and its movement logic are unchanged.
+- During the feedback box, A skips it (next question at once); the
+  confirm press that raised the box is absorbed by the A debounce, so
+  only a fresh press skips.
 - Start replay, B to menu, A keyer muted on quiz, A-press shield on entry:
   all unchanged.
 

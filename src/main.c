@@ -40,19 +40,19 @@
  *   the next letter is played at once. Up/down/left/right move the
  *   selection (one-row grids wrap left/right), A confirms the pick,
  *   Start replays the letter (blocking, like the reference screen), B
- *   returns to the menu. The A keyer is muted on this screen.
+ *   returns to the menu.
  *
  *   Send screen (SCREEN_SEND): the decoder trainer — the player sends,
  *   the ROM listens (docs/plan-send-decoder.md). Holding A sounds the
- *   keyer tone (the send screen owns the APU, like the quiz); the
- *   state machine classifies each element as dot/dash from the hold
- *   length, joins elements into a letter across short gaps, and decodes
- *   it against the A..Z table when the letter gap expires (or the
- *   4-element buffer fills). The centre shows the current element
- *   buffer with a live prefix-match letter, decoded letters appear with
- *   their element string and accumulate in a received line, and an
- *   unmatchable pattern appends "?" with an inverted flash of the
- *   element line. Start replays the last decoded letter (blocking);
+ *   keyer tone while an element is in flight (the send screen owns the
+ *   APU); the state machine classifies each element as dot/dash from
+ *   the hold length, joins elements into a letter across short gaps,
+ *   and decodes it against the A..Z table when the letter gap expires
+ *   (or the 4-element buffer fills). The centre shows the current
+ *   element buffer with a live prefix-match letter, decoded letters
+ *   appear with their element string and accumulate in a received line,
+ *   and an unmatchable pattern appends "?" with an inverted flash of
+ *   the element line. Start replays the last decoded letter (blocking);
  *   B returns to the menu, silencing any in-flight element.
  *
  *   Level screen (SCREEN_LEVEL): "start level" header, the current
@@ -64,16 +64,14 @@
  *   quiz. The choice is remembered in plain RAM (resets to 1 on
  *   power-off) and is also the level the "quiz" menu item starts at.
  *
- * Morse keyer: holding the A button sounds a ~500 Hz square wave (a
- * classic CW keyer tone); the tone lasts exactly as long as A is held,
- * on every screen except the quiz (there A is the answer key and the
- * buzz would sit on top of the Morse playback) and the send screen
- * (there the send state machine owns the APU exclusively, tone following
- * the filtered hold).
- * On the menu, pressing A also opens the selected screen. On the
+ * Sound: the Morse playback of play_morse() — the quiz letter on entry
+ * and on replay, and the reference screen's Start playback — plus the
+ * send screen's keyer tone, which sounds while an element is in flight
+ * and is silent everywhere else. Holding A sounds no tone on any other
+ * screen. On the menu, pressing A opens the selected screen. On the
  * reference screen, pressing Start plays the Morse code of the current
- * letter with play_morse(), blocking the main loop for the duration;
- * on the quiz screen, Start plays the current quiz letter the same way
+ * letter with play_morse(), blocking the main loop for the duration; on
+ * the quiz screen, Start plays the current quiz letter the same way
  * (replay).
  *
  * Start, B and A navigation actions are debounced: the DMG joypad
@@ -232,14 +230,14 @@ static const uint8_t KOCH[26] = {
  *    until it is powered on by writing NR52 with bit 7 set. tone_on()
  *    therefore raises that bit first, then configures the channel.
  *    tone_off() powers the APU off, which stops channel 1 immediately
- *    and clears the channel state for the next press.
+ *    and clears the channel state for the next trigger.
  *  - A channel is enabled by writing NR14 with bit 7 (the trigger) set;
  *    NR52's "channel on" bits are read-only. With the length timer
  *    disabled (NR14 bit 6 = 0) the tone continues until the APU is
- *    powered off, so one trigger per key press is enough — the tone
- *    lasts exactly as long as A is held.
+ *    powered off, so one trigger per element is enough: play_morse()
+ *    powers the APU back off at the end of every element.
  *  - NR12 sets a constant full volume (envelope disabled); the trigger
- *    reloads the volume from NR12 on each key press.
+ *    reloads the volume from NR12.
  */
 #define TONE_NR11      0x30   /* NR11: 50% duty; length field unused (timer disabled) */
 #define TONE_NR12      0xF0   /* NR12: VVVV=7 full volume, no envelope (EPPP=0) */
@@ -273,7 +271,7 @@ static void tone_off(void) {
 /* --- Morse playback -------------------------------------------------------
  *
  * play_morse() sounds a Morse string (dot = '.', dash = '-') on the
- * keyer tone with classic proportions: a dash is three dot-lengths, and
+ * 500 Hz tone with classic proportions: a dash is three dot-lengths, and
  * every element — including the last of the string — is followed by one
  * dot-length of silence. It is blocking: it waits each element and gap
  * out in a vsync() loop, so the caller yields the main loop for the
@@ -693,15 +691,16 @@ static void quiz_start(uint8_t level) {
 
 /* --- Send screen (decoder trainer) ----------------------------------------
  *
- * The player taps Morse on A: the ROM sounds the keyer tone while the
- * button is held and classifies each element as dot/dash from the hold
- * length, joins elements into letters with the standard CW gap
- * proportions, decodes against the A..Z table and shows the result live.
+ * The player taps Morse on A: the ROM sounds the keyer tone while an
+ * element is in flight and classifies each element as dot/dash from the
+ * hold length, joins elements into letters with the standard CW gap
+ * proportions, decodes against the A..Z table and shows the result
+ * live.
  * The quiz is the recognition counterpart; here the player sends and the
  * ROM listens.
  *
  * Constants (docs/plan-send-decoder.md §2), in vblank frames at 60 Hz:
- *   TONE_UNIT       6   one dot length (~100 ms, shared with the keyer)
+ *   TONE_UNIT       6   one dot length (~100 ms, shared with the playback)
  *   SEND_DASH_MIN   12  hold >= this classifies the element as a dash
  *   SEND_GLUE_F      4  false-release window: a release shorter than this
  *                       is absorbed as one continuous hold (PyBoy emits no
@@ -717,8 +716,7 @@ static void quiz_start(uint8_t level) {
  * that matches no code appends '?' and flashes the element line inverted
  * for ~30 frames. Start replays the last decoded letter (blocking); B
  * silences the keyer, discards the in-flight letter and returns to the
- * menu. This screen owns the APU exclusively: the generic A-keyer branch
- * in main() skips it, so the tone follows the filtered hold exactly.
+ * menu.
  */
 
 #define SEND_IDLE      0 /* waiting for the first element of a letter */
@@ -790,8 +788,7 @@ static uint8_t send_prefix(void) {
  *
  * Full redraw on entry (send_start); afterwards only the rows whose
  * content changed (element commit, decode, flash start/end) are redrawn,
- * the same dirty-flag discipline as the quiz feedback box. The keyer tone
- * is owned by the state machine in main(), never by the drawing code.
+ * the same dirty-flag discipline as the quiz feedback box.
  */
 
 /* Row 5: the element buffer, joined with spaces ("- . ."), centered.
@@ -934,8 +931,9 @@ static void send_start(void) {
     uint8_t i;
     /* Pre-load the inverted '?' font here, at entry, exactly as quiz_start
      * does. Loading it lazily from send_draw_flash() would stall the frame
-     * that first decodes a '?' (the 102-tile VRAM write), freezing the keyer
-     * mid-letter; at entry the cost is absorbed by the screen transition. */
+     * that first decodes a '?' (the 102-tile VRAM write) right in the
+     * middle of keying; at entry the cost is absorbed by the screen
+     * transition. */
     load_inv_font();
     send.state = SEND_IDLE;
     send.hold = 0;
@@ -1029,7 +1027,7 @@ void main(void) {
     uint8_t splash_prompt = 1; /* "press start" text currently on screen */
     uint8_t menu_sel = 0;      /* menu selection: index into MENU_LABELS */
     uint8_t letter = 0;        /* A..Z index on the reference screen */
-    uint8_t tone_playing = 0;
+    uint8_t tone_playing = 0;  /* send-screen keyer tone currently on */
     uint8_t jprev = 0;         /* previous frame's joypad, for press edges */
     uint8_t rep_left = 8;      /* hold-repeat countdowns (frames) for left/right */
     uint8_t rep_right = 8;
@@ -1045,25 +1043,6 @@ void main(void) {
         uint8_t j = joypad();
         uint8_t pressed = (uint8_t)(j & ~jprev);
         jprev = j;
-
-        /* A: keyer tone, on every screen except the quiz and the send
-         * screen (level-based: on while held). On the quiz screen A is the
-         * answer key, so the buzz would sit on top of the Morse playback;
-         * on the send screen the send state machine owns the APU
-         * exclusively, so the tone follows its filtered hold exactly. */
-        if (screen != SCREEN_QUIZ && screen != SCREEN_SEND) {
-            if (j & J_A) {
-                if (!tone_playing) {
-                    tone_on();
-                    tone_playing = 1;
-                }
-            } else {
-                if (tone_playing) {
-                    tone_off();
-                    tone_playing = 0;
-                }
-            }
-        }
 
         /* Splash screen: blink the "press start" prompt every 30 frames
          * (0.5 s on, 0.5 s off); 11 spaces clear the line. The splash is
@@ -1088,19 +1067,15 @@ void main(void) {
                     screen = SCREEN_MENU;
                     draw_menu(menu_sel);
                 } else if (screen == SCREEN_REF) {
-                    /* Play the Morse code of the current letter. This
-                     * blocks, and play_morse() ends with the APU off,
-                     * so drop the keyer flag: if A is also held, the
-                     * keyer tone simply comes back on next frame. */
+                    /* Play the Morse code of the current letter
+                     * (blocking). */
                     play_morse(MORSE[letter]);
-                    tone_playing = 0;
                 } else if (screen == SCREEN_QUIZ) {
                     /* Replay the current quiz letter (same blocking
                      * pattern as the reference screen). Skipped while
                      * the feedback box is up. */
                     if (quiz_state == QUIZ_ANSWER) {
                         play_morse(MORSE[quiz_answer]);
-                        tone_playing = 0;
                     }
                 } else if (screen == SCREEN_SEND) {
                     /* Replay the last decoded letter (same blocking
@@ -1176,7 +1151,6 @@ void main(void) {
                      * plays the first letter (blocking), like the
                      * reference screen's Start. */
                     quiz_start(start_level);
-                    tone_playing = 0; /* play_morse() left the APU off */
                 } else if (menu_sel == 2) {
                     screen = SCREEN_LEVEL;
                     draw_level();
@@ -1223,7 +1197,6 @@ void main(void) {
             } else if ((j & J_A) && (pressed & J_A) && a_quiet >= KEY_DEBOUNCE) {
                 screen = SCREEN_QUIZ;
                 quiz_start(start_level);
-                tone_playing = 0; /* play_morse() left the APU off */
             } else if (j & J_LEFT) {
                 if ((pressed & J_LEFT) || rep_left == 0) {
                     if (start_level > 1) {
@@ -1310,11 +1283,7 @@ void main(void) {
         }
 
         /* Send screen: the decoder trainer's state machine. The player
-         * taps Morse on A; the generic keyer branch above skips this
-         * screen entirely, so the tone invariant below owns the APU: the
-         * keyer sounds only while an element is in flight (TONING/GLUE),
-         * which also mutes the stale tone if the opening press is still
-         * held on the frame after entry. Element classification: a hold
+         * taps Morse on A. Element classification: a hold
          * of SEND_DASH_MIN frames or more is a dash, less is a dot. A
          * release shorter than the glue window is a false release (button
          * bounce) and is absorbed — the hold resumes on re-press. The gap
@@ -1407,9 +1376,7 @@ void main(void) {
             /* Tone invariant: keyer on only while an element is in flight
              * (TONING/GLUE), checked after the switch so a transition takes
              * effect on the same frame it is made. It also runs on the
-             * entry frame, where the fresh shield skips the switch: that
-             * mutes the stale menu-keyer tone when the opening press is
-             * still held on the frame after entry. */
+             * entry frame, where the fresh shield skips the switch. */
             if (send.state == SEND_TONING || send.state == SEND_GLUE) {
                 if (!tone_playing) {
                     tone_on();

@@ -3,11 +3,10 @@
 """
 morse_play.py — feed generated Morse into the ROM as A-button presses via PyBoy.
 
-This is the test harness for eventual Morse decoding: it drives the ROM's
-level-based A keyer with a known, frame-accurate Morse pattern so a decoder can
-be exercised against deterministic input. It reuses the boot-ROM wait from
+This is the test harness for Morse input: it drives the ROM with a known,
+frame-accurate Morse pattern on A. It reuses the boot-ROM wait from
 tools/screenshot.py (detect the SOS welcome screen via the tile map) and then
-replays the generated schedule with sound on.
+replays the generated schedule.
 
 Usage:
   .venv/bin/python tools/morse_play.py [rom.gb] [text] [wpm]
@@ -15,9 +14,9 @@ Usage:
 Defaults: build/morseboy1.gb, "SOS", 12 WPM.
 
 The ROM plays its own Morse only on the ref/quiz screens via Start; here we
-drive A directly so any screen (including a future decoder) hears the input.
-A held A also triggers the keyer tone on non-quiz screens, which is exactly
-the signal a decoder would consume.
+drive A directly on the splash screen. Note the keyer tone lives only on
+the send screen, so the keyed presses make no sound here; the send screen's
+decoder consumes the same A pattern in tools/test_send.py.
 """
 
 import sys
@@ -40,7 +39,7 @@ pb = pyboy.PyBoy(
     str(ROM_PATH),
     window="null",
     cgb=False,
-    sound_emulated=True,  # we want the keyer tone sampled so a decoder can hear it
+    sound_emulated=True,
 )
 mem = pb.memory
 

@@ -10,10 +10,11 @@ The start screen is a pixel-art vintage radio — the program's namesake, with
 the SOS pattern drawn as dots-and-dashes on its frequency dial — above the
 `morseboy1` title and a blinking `press start` prompt. The art is generated
 by `tools/make_splash_art.py` (→ `assets/splash_radio.png`) and converted to
-tiles by GBDK's `png2asset` at build time. Holding the A button sounds a
-~500 Hz square-wave Morse keyer tone on every screen except the quiz (there
-A answers questions); the tone lasts exactly as long as A is held
-(see [Sound](docs/sound.md)).
+tiles by GBDK's `png2asset` at build time. The sounds are the Morse
+playback of letters (the quiz's letter plays, and the reference screen's
+`Start` replays the current one) plus the send screen's keyer tone — a
+~500 Hz square wave (see [Sound](docs/sound.md)). Holding A sounds no
+tone anywhere except the send screen.
 
 Start opens a menu listing the four modes — `ref` (A..Z Morse
 reference), `quiz` (the Koch learning quiz: the ROM plays a random letter's
@@ -21,9 +22,8 @@ Morse code and you pick it from on-screen letters; levels grow the letter
 set one Koch letter at a time, K M first, X last), `level` (choose
 the level the quiz starts at, with the level's letter set shown), and
 `send` (tap Morse on `A` — a short hold is a dot, a long hold a dash —
-and the ROM sounds the keyer while you hold and decodes your taps into
-letters live; the production counterpart to the quiz's recognition
-training).
+and the ROM decodes your taps into letters live; the production
+counterpart to the quiz's recognition training).
 Up/Down moves the `>` marker, A opens the selected mode, and B goes back
 from a mode to the menu. The start screen is the welcome screen, like in
 old games: it shows once at boot and there is no back from the menu to it
@@ -61,16 +61,16 @@ Keys: `Z`/`X` = B/A, `Enter` = Start, `Shift` = Select, arrows = d-pad, `P` = pa
 | Reference | one letter A..Z with its Morse code, `n/26` counter | `Left`/`Right` cycle (hold to repeat), `B` → menu |
 | Quiz | `lv N  score C/T` (correct/seen, all levels), `new X` (the level's newest letter), a 2x2 grid of four letters for set ≥ 4, one centered row for set 2–3, `>` marks the selection | on entry and after each answer a random letter's Morse code is played; `Left`/`Right`/`Up`/`Down` move the selection, `A` answers, `Start` replays the current letter, `B` → menu |
 | Level | `start level` header, `lv N`, the level's letter set wrapped from row 7 | `Left`/`Right` change the level 1..25 (hold to repeat), `A` starts the quiz at that level, `B` → menu |
-| Send | `send` header, the in-flight element buffer centred, the last decoded letter with its code beneath, the received line wrapped from row 10, and a `b:menu  start:play` hint | hold `A` to tap Morse (short hold = dot, long hold = dash); the ROM sounds the keyer while held and decodes each letter after the letter gap; `Start` replays the last letter, `B` → menu |
+| Send | `send` header, the in-flight element buffer centred, the last decoded letter with its code beneath, the received line wrapped from row 10, and a `b:menu  start:play` hint | hold `A` to tap Morse (short hold = dot, long hold = dash); the ROM sounds the keyer while you hold and decodes each letter after the letter gap; `Start` replays the last letter, `B` → menu |
 
 Notes:
 
 - The start screen is the welcome/launch screen (old-game style): shown
   once at boot, entered via `Start` into the menu, with no back navigation
   from the menu.
-- Holding `A` sounds the Morse keyer tone on every screen except the
-  quiz (there A is the answer key); on the menu a fresh press of `A`
-  also opens the selected mode.
+- Holding `A` sounds the keyer tone only on the send screen (while an
+  element is in flight); on every other screen A is silent. On the menu
+  a fresh press of `A` opens the selected mode.
 - The menu selection is remembered when you return via `B` (and the
   reference screen keeps its letter).
 - Navigation presses of Start/B/A are debounced against the DMG joypad's
@@ -112,7 +112,7 @@ Deeper details live in [docs/](docs/):
 | [docs/koch-quiz-spec.md](docs/koch-quiz-spec.md) | Koch learning quiz: letter order, question generation, promotion window, level screen, screens | 
 | [docs/build-pipeline.md](docs/build-pipeline.md) | lcc build, post-link header completion, DMG/runtime notes, ROM map and cartridge header |
 | [docs/pixel-verification.md](docs/pixel-verification.md) | PyBoy screenshot workflow, screenshot list, palette order, 16-byte tile format |
-| [docs/sound.md](docs/sound.md) | APU Morse keyer implementation and headless audio checks |
+| [docs/sound.md](docs/sound.md) | APU Morse playback implementation and headless audio checks |
 | [docs/web-emulator.md](docs/web-emulator.md) | mGBA WASM page, COOP/COEP requirement, dev server, phone controls |
 | [docs/extending.md](docs/extending.md) | adding source files, MBC banks, sprites, tiles, audio |
 

@@ -74,3 +74,14 @@ convention (8 bytes of glyph source) with the on-VRAM tile layout.
 GBDK's built-in font ships glyphs as 8-byte 1bpp source, and its font
 runtime expands them into the 16-byte VRAM format at load time — so
 `printf("hi hi")` needs no manual tile conversion.
+
+## Centered dot/dash glyphs
+
+The stock IBM font puts `.` on the baseline and `-` at mid-height, so
+Morse code strings read ragged. The ROM redraws those two glyph tiles
+(after each `font_load()`, via `patch_morse_glyphs()` in `src/main.c`)
+as 2px-tall marks centred on rows 3-4 of the 8x8 cell — dot a 2x2
+block, dash a 6x2 bar — in both the plain and the inverted colouring.
+The tile *indices* are unchanged (`base + (char - 0x20)`), so the tile-row
+decoders in `tools/screenshot.py` still work; only the captured pixels of
+the dots/dashes change (`_ref_a`, `_send_sos`, `_send_error`).

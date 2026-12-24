@@ -10,10 +10,11 @@ The start screen is a pixel-art vintage radio — the program's namesake, with
 the SOS pattern drawn as dots-and-dashes on its frequency dial — above the
 `morseboy1` title and a blinking `press start` prompt. The art is generated
 by `tools/make_splash_art.py` (→ `assets/splash_radio.png`) and converted to
-tiles by GBDK's `png2asset` at build time. The only sound is the Morse
+tiles by GBDK's `png2asset` at build time. The sounds are the Morse
 playback of letters (the quiz's letter plays, and the reference screen's
-`Start` replays the current one): a ~500 Hz square wave
-(see [Sound](docs/sound.md)). Holding A sounds no keyer tone.
+`Start` replays the current one) plus the send screen's keyer tone — a
+~500 Hz square wave (see [Sound](docs/sound.md)). Holding A sounds no
+tone anywhere except the send screen.
 
 Start opens a menu listing the four modes — `ref` (A..Z Morse
 reference), `quiz` (the Koch learning quiz: the ROM plays a random letter's
@@ -60,14 +61,15 @@ Keys: `Z`/`X` = B/A, `Enter` = Start, `Shift` = Select, arrows = d-pad, `P` = pa
 | Reference | one letter A..Z with its Morse code, `n/26` counter | `Left`/`Right` cycle (hold to repeat), `B` → menu |
 | Quiz | `lv N  score C/T` (correct/seen, all levels), `new X` (the level's newest letter), a 2x2 grid of four letters for set ≥ 4, one centered row for set 2–3, `>` marks the selection | on entry and after each answer a random letter's Morse code is played; `Left`/`Right`/`Up`/`Down` move the selection, `A` answers, `Start` replays the current letter, `B` → menu |
 | Level | `start level` header, `lv N`, the level's letter set wrapped from row 7 | `Left`/`Right` change the level 1..25 (hold to repeat), `A` starts the quiz at that level, `B` → menu |
-| Send | `send` header, the in-flight element buffer centred, the last decoded letter with its code beneath, the received line wrapped from row 10, and a `b:menu  start:play` hint | hold `A` to tap Morse (short hold = dot, long hold = dash); the ROM decodes each letter after the letter gap; `Start` replays the last letter, `B` → menu |
+| Send | `send` header, the in-flight element buffer centred, the last decoded letter with its code beneath, the received line wrapped from row 10, and a `b:menu  start:play` hint | hold `A` to tap Morse (short hold = dot, long hold = dash); the ROM sounds the keyer while you hold and decodes each letter after the letter gap; `Start` replays the last letter, `B` → menu |
 
 Notes:
 
 - The start screen is the welcome/launch screen (old-game style): shown
   once at boot, entered via `Start` into the menu, with no back navigation
   from the menu.
-- Holding `A` sounds no tone (the keyer has been removed); on the menu
+- Holding `A` sounds the keyer tone only on the send screen (while an
+  element is in flight); on every other screen A is silent. On the menu
   a fresh press of `A` opens the selected mode.
 - The menu selection is remembered when you return via `B` (and the
   reference screen keeps its letter).

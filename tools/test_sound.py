@@ -9,8 +9,7 @@ Usage:
 Boots the ROM, then:
   1. asserts the audio buffer is silent with no key held,
   2. holds button A for ~1.5 s on the splash screen and asserts
-     silence — the A-hold keyer tone has been removed from every
-     screen,
+     silence — the keyer tone lives only on the send screen,
   3. navigates Start (SOS -> menu), A (menu -> reference, letter "A"),
   4. presses Start on the reference screen and asserts the Morse code
      of "A" (".-", 36 frames) is heard: tone bursts with silent gaps
@@ -113,11 +112,11 @@ pb.tick(60)
 s_idle = collect(40)
 check("silent with no key", peak(s_idle) == 0, f"peak={peak(s_idle)}")
 
-# 2. Holding A is silent: the A-hold keyer tone has been removed from
-# every screen (on the splash A does nothing at all).
+# 2. Holding A is silent on the splash screen: the keyer tone lives only
+# on the send screen (on the splash A does nothing at all).
 pb.button_press("A")
 s_held = collect(90)  # ~1.5 s
-check("silent while A held (keyer removed)", peak(s_held) == 0, f"peak={peak(s_held)}")
+check("silent while A held on the splash (keyer is send-only)", peak(s_held) == 0, f"peak={peak(s_held)}")
 pb.button_release("A")
 pb.tick(3)  # flush event propagation + ROM polling latency
 
@@ -189,12 +188,12 @@ check(
     f"{silent_q} silent frames in 80",
 )
 
-# 5b. Holding A on the quiz screen stays silent: the A-hold keyer has
-# been removed, and confirming a pick makes no sound. Note the initial
-# press here is a fresh edge (A was released long ago), so it may
-# silently confirm the random question — the 12-frame debounce only
-# rejects the DMG auto-repeat edges of a held button. Either way the
-# silence check below holds.
+# 5b. Holding A on the quiz screen stays silent: the keyer tone lives
+# only on the send screen, and confirming a pick makes no sound. Note
+# the initial press here is a fresh edge (A was released long ago), so
+# it may silently confirm the random question — the 12-frame debounce
+# only rejects the DMG auto-repeat edges of a held button. Either way
+# the silence check below holds.
 pb.button_press("A")
 pb.tick(3)  # press propagation + ROM polling latency
 s_quiz_held = collect(30)

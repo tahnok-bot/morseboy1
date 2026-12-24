@@ -16,11 +16,12 @@ and exercises the decoder with generated Morse keyed on A:
      '?'.)
   3. an unmatchable element string ("----", four dashes) force-decodes at
      the buffer limit and appends '?' with the inverted flash;
-  4. keying is silent: the A-hold keyer tone has been removed, so no
-     element hold, commit or letter gap makes any sound;
+  4. the keyer tone follows the element: tone while A is held (and
+     through the glue window), silence once the letter commits into a
+     gap;
   5. Start replays the last decoded letter (tone burst, then silence);
-  6. B mid-element returns to the menu; re-entering resets the screen
-     (received line empty again);
+  6. B mid-element silences the keyer and returns to the menu;
+     re-entering resets the screen (received line empty again);
   7. the received line caps at 60 chars and scrolls: keying 62 letters
      leaves the last 60.
 
@@ -241,12 +242,14 @@ check("garbage sets last to 0xFF", st["last"] == 0xFF, f"last={st['last']:#04x}"
 check("garbage buffer cleared after decode", st["buflen"] == 0, f"buflen={st['buflen']}")
 tick(40)  # let the flash expire
 
-# 4. Keying is silent: the A-hold keyer has been removed, so no element
-# hold, commit or letter gap makes any sound. Key a single dot "E" and
-# collect per frame across the keying plus a settle.
+# 4. Keyer tone follows the element. Key a single dot "E" (6-frame hold):
+# tone during the hold and the glue window, silence once it commits into
+# the letter gap. Collect per frame across the keying plus a settle.
 frames = key_morse_collect("E")
-s_keyed = np.concatenate(frames)
-check("silent while keying (keyer removed)", peak(s_keyed) == 0, f"peak={peak(s_keyed)}")
+head = np.concatenate(frames[:12])
+tail = np.concatenate(frames[16:])
+check("tone while the element is held", peak(head) > 0, f"peak={peak(head)}")
+check("silent after the letter commits", peak(tail) == 0, f"peak={peak(tail)}")
 
 # 5. Start replays the last decoded letter. Decode a known letter first so
 # send.last is set, then press Start and expect a tone burst.
@@ -261,19 +264,19 @@ check("Start replays the last letter", peak(replay) > 0, f"peak={peak(replay)}")
 replay_tail = np.concatenate(replay_frames[-3:])
 check("silent after the replay finished", peak(replay_tail) == 0, f"peak={peak(replay_tail)}")
 
-# 6. B mid-element returns to the menu; re-entering resets the screen.
-# Hold A (element in flight), then press B.
+# 6. B mid-element silences the keyer and returns to the menu;
+# re-entering resets the screen. Hold A (element in flight), then press B.
 pb.button_press("A")
-tick(6)  # element in flight
+tick(6)  # element in flight, keyer tone on
 held = np.concatenate(collect_frames(4))
-check("silent while element held (keyer removed)", peak(held) == 0, f"peak={peak(held)}")
+check("keyer tone while element held", peak(held) > 0, f"peak={peak(held)}")
 pb.button_press("B")
 tick(2)
 pb.button_release("B")
 pb.button_release("A")
 tick(6)
 s_b = np.concatenate(collect_frames(15))
-check("silent after B leaves mid-element", peak(s_b) == 0, f"peak={peak(s_b)}")
+check("B silences the keyer", peak(s_b) == 0, f"peak={peak(s_b)}")
 # Re-enter the send screen (menu selection is still on "send"): the screen
 # resets, so the received line is empty again.
 tap("a")

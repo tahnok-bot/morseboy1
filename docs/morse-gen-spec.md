@@ -13,8 +13,9 @@ replayed through PyBoy, makes the ROM hear (or play back) that Morse.
 The send screen's state machine (`src/main.c`) reads the **A button as
 level**: a hold is an element (dot or dash, classified from the hold length),
 a release ends it. So "Morse" to the ROM is simply the pattern of A being
-down vs up. (The A-hold keyer tone that once sounded channel 1 has been
-removed; the only sound left is `play_morse()`'s playback.)
+down vs up. (The send screen sounds the keyer tone while an element is
+in flight; every other screen is silent apart from `play_morse()`'s
+playback.)
 
 Therefore generating Morse for the emulator == driving the **A button** with
 variable hold times. No sound sampling is needed — we only need correct

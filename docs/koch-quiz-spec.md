@@ -170,8 +170,8 @@ row 15:  start:replay
   confirm press that raised the box is absorbed by the A debounce, so
   only a fresh press skips.
 - Start replay, B to menu, A-press shield on entry: all unchanged. (The
-  A-hold keyer tone, since removed from every screen, made the quiz
-  muting moot.)
+  A-hold keyer tone lives only on the send screen now, so the quiz stays
+  silent while A is held.)
 
 ### 7.2 Level screen (new, third menu item)
 

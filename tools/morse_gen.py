@@ -6,8 +6,9 @@ events for PyBoy.
 
 "Morse" to the emulator is just the pattern of A down/up with variable hold
 times: the send screen's decoder reads A as held/released and classifies
-elements from the hold lengths. (The ROM's A-hold keyer tone has been
-removed; the only sound left is the play_morse() playback.) This module turns
+elements from the hold lengths. (The send screen sounds the keyer tone
+while an element is in flight; the only other sound is the play_morse()
+playback.) This module turns
 a text string + WPM into a frame-accurate schedule of A press/release events
 using standard CW proportions:
 
